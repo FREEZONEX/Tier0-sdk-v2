@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 (2026-11-24)
 
 - Add the `client.streams.requests.use({ stream, entry })` selector for an App's own declared Streams (`src/streams/` in the Tier0 App scaffold). On every `describe()` / `invoke()` it reads the platform-injected `TIER0_STREAM_REQUEST_CODES` (`{"v":1,"codes":{"<stream>/<entryId>":"<code>"}}`, set in both Preview and deployments, never cached), then calls the mapped code exactly like `{ code }`. A missing or malformed variable, an unknown version or an absent entry rejects with `StreamRequestError` `STREAM_REQUEST_ENTRY_UNMAPPED` (`execution: 'notStarted'`, `status: 0`) before any request; the message names the entry, never the variable's value. The variable exists only in the App server's environment, so browser bundles report the same error. `{ code }` is unchanged and the two selector shapes are mutually exclusive (`TypeError` otherwise). Exports `StreamRequestSelector` and `STREAM_REQUEST_CODES_ENV`. Seeding and `TIER0_RUNTIME` are unchanged. Requires the platform release that injects the map.
 
