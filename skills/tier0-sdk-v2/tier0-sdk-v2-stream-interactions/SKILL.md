@@ -15,6 +15,7 @@ description: 在 Tier0 App 服务端使用 client.streams 调用已发布的 Str
 | --- | --- |
 | 发现公开请求合同 | `streams.requests.discover()` |
 | 查看已知请求的公开合同 | `streams.requests.use({code}).describe()` |
+| 调用本 App `src/streams/` 声明的入口 | `streams.requests.use({stream, entry})`，平台注入的映射查 code |
 | 一次业务调用并取得结果 | 同一 handle 的 `invoke(input, options)` |
 | 发送/订阅实时逻辑主题 | `streams.messages.use({topic}).publish/subscribe` |
 | 保存或读取历史业务数据 | [Collection](../tier0-sdk-v2-uns/SKILL.md) |
@@ -37,7 +38,21 @@ export async function approveOrder(orderId: string) {
 }
 ```
 
-调用方使用真实已发布的 code，不从 handler ID 猜测，也不选择发布版本或宿主超时。已知合同即可调用，按其 inputSchema/outputSchema 构造业务 JSON；TypeScript 泛型不替代服务端验证。简化合同省略 sideEffect/idempotency，其他公开元数据仍由平台返回。成功回执含 result、runID、status:'completed'、replayed。
+本 App 自己声明的 Stream（Tier0 App 的 `src/streams/`）开发和线上各部署一份，code 不同。按声明名和入口 ID 调用，不写死 code：
+
+```ts
+import { createClient } from '@tier0/sdk-v2';
+
+export async function approveDeclaredOrder(orderId: string) {
+  const client = createClient();
+  const request = client.streams.requests.use<{orderId:string},{accepted:boolean}>({stream:'orders',entry:'approve'});
+  return request.invoke({orderId});
+}
+```
+
+SDK 每次 describe/invoke 时读 `TIER0_STREAM_REQUEST_CODES`（`{"v":1,"codes":{"<stream>/<entryId>":"<code>"}}`，预览和线上由平台注入，不缓存）查 code，再按 code 调用。变量缺失、格式不对或没有这个入口时，以 `StreamRequestError`（`errorCode:'STREAM_REQUEST_ENTRY_UNMAPPED'`、`execution:'notStarted'`、`status:0`）拒绝，不发请求；常见原因是对应 Stream 还没部署，或部署开发 Stream 后没有重启预览。这个变量只在 App 服务端进程里有，浏览器里同样报 UNMAPPED。`{code}` 与 `{stream, entry}` 互斥。
+
+其他 Stream 的请求，调用方使用真实已发布的 code，不从 handler ID 猜测，也不选择发布版本或宿主超时。已知合同即可调用，按其 inputSchema/outputSchema 构造业务 JSON；TypeScript 泛型不替代服务端验证。简化合同省略 sideEffect/idempotency，其他公开元数据仍由平台返回。成功回执含 result、runID、status:'completed'、replayed。
 
 普通请求可直接 `invoke(input)`，每次调用独立，平台不自动重跑 handler。可选 `{idempotencyKey}` 仅对同次请求做传输去重，明确重传时保持键和输入不变；业务幂等、重试和补偿由业务代码处理。历史发布仍按原合同执行，包括原先要求的键。SDK 不生成调用键、不自动重试。`StreamRequestResultUnknownError` 表示执行可能发生，先核对 runID/runStatus 等证据；不能换键假定业务未执行。`execution:'notStarted'` 只在明确未派发时提供。
 
