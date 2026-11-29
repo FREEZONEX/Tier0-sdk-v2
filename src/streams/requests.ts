@@ -169,12 +169,12 @@ function validEntry(entry: unknown): entry is string {
 function unmapped(stream: string, entry: string): StreamRequestError {
   return new StreamRequestError(
     `Tier0 SDK: no StreamRequest code for ${stream}/${entry} in ${STREAM_REQUEST_CODES_ENV}. ` +
-      'Deploy the Stream (restart Preview after deploying a development Stream) or check the declaration name and entry ID.',
+      'Deploy the Stream (restart Preview after deploying a draft Stream) or check the declaration name and entry ID.',
     { status: 0, errorCode: 'STREAM_REQUEST_ENTRY_UNMAPPED', execution: 'notStarted' },
   );
 }
 
-/** Read on every call: the platform can redeploy development Streams while the process runs. */
+/** Read on every call: the platform can redeploy draft Streams while the process runs. */
 function mappedCode(stream: string, entry: string): string {
   const raw = getEnvVar(STREAM_REQUEST_CODES_ENV);
   if (typeof raw !== 'string' || raw.trim() === '') throw unmapped(stream, entry);

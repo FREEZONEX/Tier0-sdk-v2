@@ -2,7 +2,7 @@
 
 HTTPServer Source 使用 `protocol:'http-api'`、`role:'server'`、endpoint `http://managed`。Stream 注册业务 method/path；入口前缀由部署环境与身份确定，为 `/ingest/v1/{workspaceId}/{sourceId}`。调用凭据由 Source 管理，不放脚本。
 
-原生 document 与 program 都使用 script 对象；以下保存草稿，后续按 [deploy](deploy.md) 发布：
+原生 document 与 program 都使用 script 对象；以下保存未发布修订，后续按 [deploy](deploy.md) 发布：
 
 ```ts
 import { createClient, type Tier0Client } from '@tier0/sdk-v2';

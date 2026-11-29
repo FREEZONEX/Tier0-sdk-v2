@@ -149,7 +149,7 @@ describe('Skill examples over localhost HTTP (not a live Tier0 deployment)', () 
         data: { appId, revision: 0, status: 'disabled', collections: [], authorityStatus: 'available' } },
       { path: 'app-data-policy/update', check: body => expect(body).toEqual({
         appId, expectedRevision: 0, status: 'active',
-        changes: [{ action: 'upsert', collectionId: 'devices', permissions: ['record:read'] }],
+        changes: [{ action: 'upsert', collectionId: 'devices', permissionLevel: 'read' }],
         idempotencyKey: 'grant-devices', dryRun: false,
       }), data: outcome() },
     ];

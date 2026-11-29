@@ -76,7 +76,7 @@ Data 高层会跨请求复用 ensure 结果、重放带幂等键的 seed、恢�
 | `TIER0_APP_ID` | App ID（`getCurrentAppId()` 先读它，再读旧的 `APP_ID`） |
 | `TIER0_RUNTIME` | `deployed` 或 `preview`；只由平台设置，本地开发不要设（它还决定 `members.listApp()` 的口径和平台代理模式） |
 
-App 的 Key（平台注入的这把）只能调 `/openapi/v2/uns/**`、`assets/files/**`（`client.files`；同在 `assets/` 下的 `assets/upload` 不在内，回 403）、`notifications/send`、`platform/getMembers`（`members.listWorkspace()`）、`apps/access-members/list`（`members.listApp()`）、`stream-requests/discover` 和 `stream-requests/<code>/describe|invoke`（`client.streams.requests`）、`stream-messages/connect`（`client.streams.messages`）、`capabilities/discover`、`info`，Backend 在每个入口都这样限制，其他接口（`system.whoami()`、`notifications.get`、`mqttAuth`、`agent`）回 403 `hosted_app_key_route_forbidden`；在 App 设置里另签给外部系统用的 App Key 不受这张表限制。App 的平台能力固定 11 项，每个 App 都有，不在 App 设置里配置：`openapi.base`、`platform.users.read`、`notifications.send`、`asset.file.upload` / `download` / `delete`、`stream.requests.read` / `invoke` / `write`、`stream.messages.publish` / `subscribe`。实际生效的是它们和 Key 自身权限、Key 模式、工作区套餐的交集（`uns.dataAppContext({})` 返回的 `platformPermissions`），例如套餐不含 Stream 时 Stream 请求和消息仍被拒绝。数据只能访问 App 自己建的集合及已获授权的已有集合；内置 Builder 以自身系统身份主动关联已有集合，不查询对话用户的角色或要求其确认，App 运行时凭证不能自行扩大授权；授权删掉后下一个请求起生效，`records:subscribe` 在下一轮长轮询（最多约 15 秒）收到 `SCOPE_CHANGED`。MQTT 只能用 App 自己的命名空间，见 [MQTT](#mqtt)。
+App 的 Key（平台注入的这把）只能调 `/openapi/v2/uns/**`、`assets/files/**`（`client.files`；同在 `assets/` 下的 `assets/upload` 不在内，回 403）、`notifications/send`、`platform/getMembers`（`members.listWorkspace()`）、`apps/access-members/list`（`members.listApp()`）、`stream-requests/discover` 和 `stream-requests/<code>/describe|invoke`（`client.streams.requests`）、`stream-messages/connect`（`client.streams.messages`）、`capabilities/discover`、`info`，Backend 在每个入口都这样限制，其他接口（`system.whoami()`、`notifications.get`、`mqttAuth`、`agent`）回 403 `hosted_app_key_route_forbidden`；在 App 设置里另签给外部系统用的 App Key 不受这张表限制。App 的平台能力固定 11 项，每个 App 都有，不在 App 设置里配置：`openapi.base`、`platform.users.read`、`notifications.send`、`asset.file.upload` / `download` / `delete`、`stream.requests.read` / `invoke` / `write`、`stream.messages.publish` / `subscribe`。实际生效的是它们和 Key 自身权限、Key 模式、工作区套餐的交集（`uns.dataAppContext({})` 返回的 `platformPermissions`），例如套餐不含 Stream 时 Stream 请求和消息仍被拒绝。数据只能访问关联给 App 的数据表（读或读写；预览用草稿面，已发布 App 用发布面）；内置 Builder 以自身系统身份主动关联已有的表，不查询对话用户的角色或要求其确认，App 运行时凭证不能自行扩大授权；授权删掉后下一个请求起生效，`records:subscribe` 在下一轮长轮询（最多约 15 秒）收到 `SCOPE_CHANGED`。MQTT 只能用 App 自己的命名空间，见 [MQTT](#mqtt)。
 
 **平台代理模式**（保留给不带 Key 的运行时）：`TIER0_RUNTIME` 为 `deployed` 或 `preview`、而进程里没有 `TIER0_API_KEY` 时，SDK 不读也不发任何凭据，每个请求带 `X-Tier0-SDK: 1`，只对节点代理自己产生的 `503`、`429`（带 `X-Tier0-Proxy: not-forwarded`，`code` 以 `sbx_proxy_` 开头）按 `retry_after_ms` 最多重试 3 次；MQTT 用 `TIER0_MQTT_URL`（`mqtt://`）且不发 password。传了有值的 `apiKey`，或给了 `getApiKey` / `apiKeyProvider` 的客户端始终按显式配置。没有 `TIER0_API_KEY` 而 `TIER0_RUNTIME` 是其他非空值时，SDK 抛出配置错误，不猜测模式。当前平台给绑定 App 的会话和已发布的 App 都注入 `TIER0_API_KEY`，不会进入这个模式；没绑 App 的会话没有 Key 也没有 `TIER0_API_HOST`，调平台会报 `DATA_NOT_CONFIGURED` 一类的配置错误。
 
@@ -157,7 +157,7 @@ export function changes(request: Request, visitor: Visitor): Response {
 | `tier0.streams` | App 请求、实时业务消息与独立交互能力发现 |
 | `tier0.uns` | 目录、Topic、Collection、Record、Sample、事务与 App 数据上下文 |
 | `tier0.system` | `whoami()`、`info()` |
-| `tier0.members` | `listWorkspace()` 用于 Workspace 级成员选择；`listApp({ appId })` 查询能使用指定 App 的成员（Builder 预览按草稿角色，部署后按线上版本，`scope` 由 SDK 自动带上）（Tier0 App 里可用：每个 App 固定有 `platform.users.read`；App 的 Key 查到的响应不带邮箱；成员带 `avatarUrl`：签发后 24h 内有效的临时图片地址，可直接作 `<img>` 的 src，没有头像时为 `""`，每次查询重新签发，按需重新查，不写进 session 或业务记录，只存 `userId`） |
+| `tier0.members` | `listWorkspace()` 用于 Workspace 级成员选择；`listApp({ appId })` 查询能使用指定 App 的成员（Builder 预览按草稿角色，部署后按发布版本，`scope` 由 SDK 自动带上）（Tier0 App 里可用：每个 App 固定有 `platform.users.read`；App 的 Key 查到的响应不带邮箱；成员带 `avatarUrl`：签发后 24h 内有效的临时图片地址，可直接作 `<img>` 的 src，没有头像时为 `""`，每次查询重新签发，按需重新查，不写进 session 或业务记录，只存 `userId`） |
 | `tier0.notifications` | `send()`、`get()` |
 | `tier0.files` | `upload()`、`uploadMultipart()`、`resumeMultipart()`、`url()`、`download()`、`delete()`、`multipart` 原子接口 |
 | `tier0.mqttAuth` | 创建、删除 MQTT 凭证 |
@@ -207,7 +207,7 @@ Stream 草稿保存、发布与运行是三个结果，分别核对。修订守�
 
 ## UNS 数据访问
 
-App 自有集合用 `defineCollection` 声明业务 name、稳定 alias、实际 directoryPath 和 Schema，由数据层首次访问 ensure。已有集合用 `data.collection({collectionId})` 或 `client.uns.recordFind`，不 ensure、不写种子、不改变 ownerAppId；Builder 用自身系统身份完成目标 App 的授权，运行时 App Key 不能自行扩大授权。详见 [App 数据层](skills/tier0-sdk-v2/tier0-sdk-v2-data/SKILL.md) 与 [授权流程](skills/tier0-sdk-v2/tier0-sdk-v2-uns/references/update.md#已有集合授权给-app)。
+App 用到的每张数据表都用 `defineCollection` 声明业务 name、稳定 alias、`access`（`readwrite` 缺省 / `read`）、实际 directoryPath 和 Schema，由数据层首次访问 ensure：读写声明新建或安全加宽，只读声明只校验、不改表、不能写。每张表有草稿面和发布面，预览只碰草稿数据，已发布 App 用发布数据，由 App Key 决定，SDK 不选面。别的 App 也读写关联的共享表，加宽要用户确认。声明不等于授权：Builder 用自身系统身份把已有表关联给目标 App（读或读写），运行时 App Key 不能自行扩大授权。详见 [App 数据层](skills/tier0-sdk-v2/tier0-sdk-v2-data/SKILL.md) 与 [授权流程](skills/tier0-sdk-v2/tier0-sdk-v2-uns/references/update.md#已有集合授权给-app)。
 
 已知集合 ID 直接读取，需要发现可用集合/Schema/有效权限时用 `dataAppContext`。原始 Record 返回 `{id,data,revision,...}`，数据层返回 `{_id,...业务字段,_meta}`，查询路径都直接写业务字段，不加 `data.`。
 

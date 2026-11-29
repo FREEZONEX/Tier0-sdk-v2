@@ -1,6 +1,6 @@
 ---
 name: tier0-sdk-v2-stream-interactions
-description: 在 Tier0 App 服务端使用 client.streams 调用已发布的 Stream 请求，发布或订阅实时业务消息。Stream 草稿与发布管理使用 tier0-sdk-v2-stream-management；历史业务数据使用 Collection。
+description: 在 Tier0 App 服务端使用 client.streams 调用已发布的 Stream 请求，发布或订阅实时业务消息。Stream 未发布修订与发布管理使用 tier0-sdk-v2-stream-management；历史业务数据使用 Collection。
 ---
 
 # App Stream 交互
@@ -38,7 +38,7 @@ export async function approveOrder(orderId: string) {
 }
 ```
 
-本 App 自己声明的 Stream（Tier0 App 的 `src/streams/`）开发和线上各部署一份，code 不同。按声明名和入口 ID 调用，不写死 code：
+本 App 自己声明的 Stream（Tier0 App 的 `src/streams/`）草稿和发布各部署一份，code 不同。按声明名和入口 ID 调用，不写死 code：
 
 ```ts
 import { createClient } from '@tier0/sdk-v2';
@@ -50,7 +50,7 @@ export async function approveDeclaredOrder(orderId: string) {
 }
 ```
 
-SDK 每次 describe/invoke 时读 `TIER0_STREAM_REQUEST_CODES`（`{"v":1,"codes":{"<stream>/<entryId>":"<code>"}}`，预览和线上由平台注入，不缓存）查 code，再按 code 调用。变量缺失、格式不对或没有这个入口时，以 `StreamRequestError`（`errorCode:'STREAM_REQUEST_ENTRY_UNMAPPED'`、`execution:'notStarted'`、`status:0`）拒绝，不发请求；常见原因是对应 Stream 还没部署，或部署开发 Stream 后没有重启预览。这个变量只在 App 服务端进程里有，浏览器里同样报 UNMAPPED。`{code}` 与 `{stream, entry}` 互斥。
+SDK 每次 describe/invoke 时读 `TIER0_STREAM_REQUEST_CODES`（`{"v":1,"codes":{"<stream>/<entryId>":"<code>"}}`，预览和已发布 App 都由平台注入，不缓存）查 code，再按 code 调用。变量缺失、格式不对或没有这个入口时，以 `StreamRequestError`（`errorCode:'STREAM_REQUEST_ENTRY_UNMAPPED'`、`execution:'notStarted'`、`status:0`）拒绝，不发请求；常见原因是对应 Stream 还没部署，或部署草稿 Stream 后没有重启预览。这个变量只在 App 服务端进程里有，浏览器里同样报 UNMAPPED。`{code}` 与 `{stream, entry}` 互斥。
 
 其他 Stream 的请求，调用方使用真实已发布的 code，不从 handler ID 猜测，也不选择发布版本或宿主超时。已知合同即可调用，按其 inputSchema/outputSchema 构造业务 JSON；TypeScript 泛型不替代服务端验证。简化合同省略 sideEffect/idempotency，其他公开元数据仍由平台返回。成功回执含 result、runID、status:'completed'、replayed。
 

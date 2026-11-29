@@ -65,4 +65,4 @@ export async function explainSiteTotals(collectionId: string, siteId: string, cl
 
 回收集合保留 Record、Sample 与索引，按既有未撤销授权只读；无需先恢复。活跃 App 的 context 保留仍可读的回收集合，仅给读取权限。App 被回收后自身不能运行。
 
-SDK 数据层可用 `data.collection({collectionId})` 读历史，不 ensure、不补授权。写入需恢复原集合或所属 App/目录，具体范围见 [回收规则](delete.md#回收规则)。
+SDK 数据层可用 `data.collection({collectionId})` 读历史，不 ensure、不补授权。写入需恢复原集合或目录，具体范围见 [回收规则](delete.md#回收规则)。
