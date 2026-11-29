@@ -90,7 +90,8 @@ if (schemaFlag >= 0 || scopeFlag >= 0) {
         const responses = responseSchemas(name, current, incoming);
         if (responses.length) return responses;
       }
-      assert.ok(source[name] && target[name], `Missing existing schema ${name} in ${path}`);
+      // 显式列出的 schema 可以是上游新增的（审阅即列出）；未列出的依赖仍须已存在且一致。
+      assert.ok(source[name], `Missing existing schema ${name} in ${path}`);
       target[name] = structuredClone(source[name]);
       return [target[name]];
     });

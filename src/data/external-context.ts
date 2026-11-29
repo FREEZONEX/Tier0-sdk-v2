@@ -25,7 +25,6 @@ export interface ExternalCollectionBinding {
   readonly alias: string;
   readonly collectionId: string;
   readonly permissions: readonly string[];
-  readonly ownerAppId?: string;
 }
 
 export interface ExternalContextSnapshot {
@@ -80,7 +79,6 @@ export function createExternalContext(config: ExternalContextConfig) {
         alias: item.alias,
         collectionId: item.collectionId,
         permissions: Array.isArray(item.permissions) ? item.permissions : [],
-        ...(item.ownerAppId ? { ownerAppId: item.ownerAppId } : {}),
       };
       if (!byAlias.has(key)) byAlias.set(key, binding);
       byId.set(item.collectionId, binding);
