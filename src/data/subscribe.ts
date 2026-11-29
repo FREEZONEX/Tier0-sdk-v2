@@ -50,11 +50,18 @@ const HEALTHY_CONNECTION_MS = 30_000;
 const SUBSCRIBE_SEEN_RECORDS_MAX = 10_000;
 
 export interface SubscribeOptions {
-  /** Declarations, aliases, external `{ alias }` references, or existing-ID references (at most 64); defaults to declared collections (plus bound readable external collections when referenced or `includeExternal` is set). */
+  /**
+   * Declarations, aliases, undeclared `{ alias }` references, or existing-ID references (at most 64); defaults to
+   * every declaration, read declarations included (plus linked readable undeclared aliases when referenced or
+   * `includeExternal` is set). The default skips declarations that cannot be used yet (an unlinked read declaration,
+   * a widening waiting for confirmation in Preview) with a warning; an explicit list fails on them.
+   */
   collections?: readonly (CollectionTarget | string)[];
   /**
-   * When `collections` is omitted, also subscribe to bound `record:read` external collections from `/uns/app/context`.
-   * Unbound or non-`record:read` external collections are skipped without blocking owned collections.
+   * When `collections` is omitted, also subscribe to linked `record:read` tables from `/uns/app/context` that are not declared.
+   * Unlinked or non-`record:read` ones are skipped without blocking declared collections.
+   *
+   * @deprecated Declare linked tables with `defineCollection({ access: 'read' | 'readwrite' })`; declarations are subscribed by default.
    */
   includeExternal?: boolean;
   /** Only changes of these record IDs (1–100, duplicates ignored), when exactly one collection is watched. */

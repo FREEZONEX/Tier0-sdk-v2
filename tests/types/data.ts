@@ -12,7 +12,17 @@ const workOrders = defineCollection({
 // @ts-expect-error a seed document carries a fixed _id
 defineCollection({ alias: 'unseeded', name: '种子校验', schema: z.object({ a: z.string() }), seed: [{ a: 'x' }] });
 
-const data = createDataClient({ collections: [workOrders] });
+// @ts-expect-error a read declaration cannot write seed records
+defineCollection({ alias: 'read_seed', access: 'read', name: '只读种子', schema: z.object({ a: z.string() }), seed: [{ _id: 'x', a: 'x' }] });
+// @ts-expect-error a read declaration cannot declare indexes
+defineCollection({ alias: 'read_index', access: 'read', name: '只读索引', schema: z.object({ a: z.string() }), indexes: [{ path: 'a', unique: true }] });
+// @ts-expect-error access is read or readwrite
+defineCollection({ alias: 'bad_access', access: 'write', name: '档位', schema: z.object({ a: z.string() }) });
+const linkedDevices = defineCollection({ alias: 'devices', access: 'read', name: '设备台账', directoryPath: ['苏州工厂'], schema: z.object({ code: z.string() }) });
+const linkedAccess: 'read' | 'readwrite' = linkedDevices.access;
+void linkedAccess;
+
+const data = createDataClient({ collections: [workOrders, linkedDevices] });
 // @ts-expect-error paths are immutable after declaration
 workOrders.directoryPath?.push('unknown');
 // @ts-expect-error a directory path is an array of names, not a slash-delimited string

@@ -17,6 +17,7 @@ import {
   isCollectionDefinition,
   isCollectionIdReference,
   isExternalAliasReference,
+  isReadOnlyDefinition,
   MAX_COLLECTIONS,
   type CollectionAliasReference,
   type CollectionDefinition,
@@ -27,7 +28,7 @@ import {
 import { createExternalContext, type ExternalContextSnapshot } from './external-context.js';
 import { createSubscribe, type ResolvedSubscription, type SubscribeOptions, type SubscriptionEvent } from './subscribe.js';
 import { parseUnsV2Fault, UNS_V2_SUBSCRIBE_MAX_COLLECTIONS, UnsV2Error } from '../uns-v2/client.js';
-import { DataError, externalCollectionUnboundError, toDataError } from './error.js';
+import { collectionReadOnlyError, DataError, externalCollectionUnboundError, toDataError } from './error.js';
 import { createStepDataValidator, validateUpdate } from './schema.js';
 import { toSortPairs, type Filter, type Sort } from './sort.js';
 import { assertIndexesReady } from './index-readiness.js';
@@ -113,6 +114,15 @@ export type SettledBatchResults<Q extends BatchQueries> = {
   [K in keyof Q]: Q[K] extends BatchQuery<infer R> ? { ok: true; value: R } | { ok: false; error: DataError } : never;
 };
 
+/** Transaction actions a read declaration refuses locally (`COLLECTION_READ_ONLY`). */
+const WRITE_ACTIONS: ReadonlySet<TransactAction> = new Set(['record.create', 'record.update', 'record.modify', 'record.replace', 'record.delete']);
+
+/** TIER0_RUNTIME as the platform injects it; anything else is ignored. */
+function runtimeEnvironment(): DataEnvironment | undefined {
+  const value = getEnvVar('TIER0_RUNTIME');
+  return value === 'preview' || value === 'deployed' ? value : undefined;
+}
+
 /** Zero means no fixed query-count limit; request and per-query budgets still apply. */
 export const MAX_BATCH_QUERIES = 0;
 const QUERY_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -123,7 +133,11 @@ export interface DataClientConfig extends Omit<ClientConfig, 'getApiKey' | 'apiK
   getApiKey?: never;
   apiKeyProvider?: never;
   collections?: readonly CollectionDefinition[];
-  /** Defaults to "deployed" when NODE_ENV is production, otherwise "preview". */
+  /**
+   * Runtime of this process. Defaults to TIER0_RUNTIME (`preview` | `deployed`, injected by the platform), then
+   * "deployed" when NODE_ENV is production, otherwise "preview". It only decides how ensure outcomes are reported;
+   * the App key itself selects the draft face (Preview) or the published face (published App).
+   */
   environment?: DataEnvironment;
   logger?: Logger;
   /** Optional metadata for completed data calls (including bootstrap), excluding subscription streams. */
@@ -172,8 +186,10 @@ export interface DataClient {
   /** Ensures every declaration now (normally lazy on first access). */
   ensure(): Promise<EnsureState>;
   /**
-   * Resolves a declared collection, declared alias, external `{ alias }` reference,
-   * or existing `{ collectionId }` reference to its current physical UNS collection ID.
+   * Resolves a declared collection, declared alias, undeclared `{ alias }` reference,
+   * or existing `{ collectionId }` reference to its current physical UNS collection ID:
+   * the draft face in Preview, the published face in the published App (the App key decides).
+   * A read declaration that is not linked yet fails with COLLECTION_UNBOUND.
    * Use for time-series (`client.uns.sample*`) calls instead of hard-coding IDs.
    * `{ refresh: true }` performs a rate-limited (30 s) `/uns/app/context` refresh for external aliases.
    */
@@ -202,7 +218,7 @@ export function createDataClient(config: DataClientConfig): DataClient {
     apiHost: snapshot.apiHost ?? snapshot.getApiHost?.() ?? getEnvVar('TIER0_API_HOST') ?? '',
   };
   const { call, openStream } = createDataTransport(fixed);
-  const environment = snapshot.environment ?? (getEnvVar('NODE_ENV') === 'production' ? 'deployed' : 'preview');
+  const environment = snapshot.environment ?? runtimeEnvironment() ?? (getEnvVar('NODE_ENV') === 'production' ? 'deployed' : 'preview');
   const declared = [...(snapshot.collections ?? [])];
   if (declared.length > MAX_COLLECTIONS) {
     throw new Error(`An App declares at most ${MAX_COLLECTIONS} collections; got ${declared.length}.`);
@@ -298,11 +314,9 @@ export function createDataClient(config: DataClientConfig): DataClient {
       );
     }
     const key = target.alias.toLowerCase();
-    if (seen.has(key)) {
-      throw new TypeError(
-        `External collection alias "${target.alias}" conflicts with a declared collection of this data client (aliases are case-insensitive); pass the declared CollectionDefinition instead.`,
-      );
-    }
+    // One table has one identity: an alias that is declared resolves to its declaration (case-insensitive).
+    const declaredAlias = declared.find((definition) => definition.alias.toLowerCase() === key);
+    if (declaredAlias) return declaredAlias;
     referencedExternalAliases.add(key);
     return target;
   }
@@ -336,6 +350,10 @@ export function createDataClient(config: DataClientConfig): DataClient {
           throw new TypeError('Binding format iso8601 requires resultPath transactionTime.');
         }
       }
+    }
+    for (const step of steps) {
+      const definition = lookup(step.collection);
+      if (WRITE_ACTIONS.has(step.action) && isReadOnlyDefinition(definition)) throw collectionReadOnlyError(collectionLabel(definition));
     }
     if (options.requireIndexesReady && steps.some(step => !isCollectionDefinition(lookup(step.collection)))) {
       throw new TypeError('Transaction index readiness requires declared collections, not external or existing-ID references.');
@@ -454,7 +472,7 @@ export function createDataClient(config: DataClientConfig): DataClient {
     return Object.fromEntries(names.map((name) => [name, (settled[name] as { value: unknown }).value]));
   }
 
-  const emptyEnsureState: EnsureState = { results: [], collectionIds: new Map<string, string>(), conflicts: [] };
+  const emptyEnsureState: EnsureState = { results: [], collectionIds: new Map<string, string>(), conflicts: [], blocked: new Map() };
 
   const subscribe = createSubscribe({
     openStream,
@@ -497,10 +515,19 @@ export function createDataClient(config: DataClientConfig): DataClient {
         return { state, externalSnapshot, aliases, targets, hasExternal: externalTargets.length > 0 };
       }
       const state = declared.length > 0 ? await bootstrap.ensure() : emptyEnsureState;
-      const targets: CollectionTarget[] = [...declared];
+      const targets: CollectionTarget[] = [];
+      let skipped: CollectionDefinition | undefined;
       for (const definition of declared) {
+        // The default set skips declarations that cannot be used right now (unlinked read declarations,
+        // a widening waiting for confirmation in Preview); an explicit list still fails on them.
+        if (state.blocked.has(definition.alias.toLowerCase())) {
+          skipped ??= definition;
+          logger.warn(`[data] subscribe: skipping "${definition.alias}" (${state.blocked.get(definition.alias.toLowerCase())!.code})`);
+          continue;
+        }
         const id = await bootstrap.resolve(definition);
         aliases.set(id, collectionLabel(definition));
+        targets.push(definition);
       }
       const externalEnabled = includeExternal === true || referencedExternalAliases.size > 0;
       let externalSnapshot: ExternalContextSnapshot | undefined;
@@ -518,6 +545,8 @@ export function createDataClient(config: DataClientConfig): DataClient {
           }
         }
       }
+      // Nothing left to watch: fail with the first skipped declaration's own error.
+      if (aliases.size === 0 && skipped) await bootstrap.resolve(skipped);
       return { state, externalSnapshot, aliases, targets, hasExternal: externalEnabled };
     },
     async recover(resolved: ResolvedSubscription, cause: DataError, { explicit }) {
