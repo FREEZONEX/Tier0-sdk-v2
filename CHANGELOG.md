@@ -1,8 +1,18 @@
 # Changelog
 
-## 0.20.0 (2026-11-24)
+## Unreleased
 
 - Add the `client.streams.requests.use({ stream, entry })` selector for an App's own declared Streams (`src/streams/` in the Tier0 App scaffold). On every `describe()` / `invoke()` it reads the platform-injected `TIER0_STREAM_REQUEST_CODES` (`{"v":1,"codes":{"<stream>/<entryId>":"<code>"}}`, set in both Preview and deployments, never cached), then calls the mapped code exactly like `{ code }`. A missing or malformed variable, an unknown version or an absent entry rejects with `StreamRequestError` `STREAM_REQUEST_ENTRY_UNMAPPED` (`execution: 'notStarted'`, `status: 0`) before any request; the message names the entry, never the variable's value. The variable exists only in the App server's environment, so browser bundles report the same error. `{ code }` is unchanged and the two selector shapes are mutually exclusive (`TypeError` otherwise). Exports `StreamRequestSelector` and `STREAM_REQUEST_CODES_ENV`. Seeding and `TIER0_RUNTIME` are unchanged. Requires the platform release that injects the map.
+
+## 0.21.0 (2026-11-26)
+
+- Extend `@tier0/sdk-v2/data` `CollectionReference<S>` to support external `{ alias, schema? }` references resolved dynamically from `/uns/app/context` (`appDataPolicy` as single source of truth), alongside legacy `{ collectionId, schema? }`. Never calls `appCollectionsEnsure` or writes seed data; rejects case-insensitive collisions with declared owned collections; refreshes with single-flight deduplication and 30 s throttling on `COLLECTION_NOT_GRANTED`/`COLLECTION_NOT_FOUND` for live admin rebinding without restart; deterministically throws `DataError` (`code: "EXTERNAL_COLLECTION_UNBOUND"`, status 503, `details: { alias }`) when unbound, revoked, deleted, or source App trashed.
+- Cover all data client entry points for `{ alias }` references: `collection()`, `aggregate` (`$lookup.from` / `$unionWith.from` recovery), `queryBatch`, `transact`, and `subscribe` / `createChangeRelay` (`includeExternal`, skipping unbound/sample-only external collections by default and refreshing on `SCOPE_CHANGED` or stale errors).
+- Add `data.resolveCollectionId(target, { refresh? })` for time-series (`client.uns.sample*`) callers to resolve external collection aliases without hard-coding physical IDs.
+
+## 0.20.0 (2026-11-25)
+
+- Add getPlatformTextSize() and onPlatformTextSize(listener) to @tier0/sdk-v2/page-runtime (Tier0-Frontend#3364). An embedded App can read and subscribe to the viewing account's S/M/L preference from Frontdoor page runtime 2.3.0 and later. Direct opens and older runtimes retain the App default.
 
 ## 0.19.0 (2026-11-24)
 
