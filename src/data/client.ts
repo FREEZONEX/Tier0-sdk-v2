@@ -460,7 +460,7 @@ export function createDataClient(config: DataClientConfig): DataClient {
       })));
       return call<{ results: Record<string, { ok: true; data: unknown } | { ok: false; error: unknown }> }>(
         'recordQueryBatch', { queries: items }, { signal: currentSignal() });
-    }, { collections });
+    }, { collections, retry: !names.some((name) => queries[name].continuesCursor) });
     const settled = Object.fromEntries(names.map((name) => {
       const result = results[name];
       if (result?.ok === true) return [name, { ok: true, value: queries[name].parse(result.data) }];

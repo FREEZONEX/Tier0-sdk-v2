@@ -18,6 +18,7 @@ export type { DataRequestObservation, DataRequestObserver } from './call.js';
 export type { DataEnvironment, EnsureAffectedApp, EnsureConfirmation, EnsureConflict, EnsureIncompatibility, EnsureNote, EnsureResult, EnsureState, EnsureStatus, EnsureWarning, Logger } from './bootstrap.js';
 export { MAX_ATOMIC_ITEMS, MAX_GET_IDS } from './collection.js';
 export type { AggregatePage, AggregatePageOptions, BatchQuery, BulkOperation, CappedCount, Collection, CollectionQueries, Cursor, DeepPartial, FoundPage, ValueCount, FindOneAndOptions, FindOptions, FindPageOptions, InsertOneOptions, Projection, Update, UpdateOptions, UpdateManyAtomicOptions, UpdateManyAtomicResult, WithMeta } from './collection.js';
+export type { FindCursorPageOptions, FoundCursorPage } from './collection.js';
 export { runDetached, runWithAbortSignal } from './context.js';
 export { SUBSCRIBE_IDLE_TIMEOUT_MS } from './subscribe.js';
 export type { RecordChange, SubscribeOptions, SubscriptionEvent } from './subscribe.js';

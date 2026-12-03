@@ -818,6 +818,21 @@ describe('stale collection recovery', () => {
     expect(mock.calls(ENSURE)).toHaveLength(2);
     expect(mock.calls('/uns/collections/c-orders-2/records:find')).toHaveLength(0);
   });
+
+  it('refreshes a stale collection ID without replaying a batched cursor', async () => {
+    const path = '/uns/records:queryBatch';
+    const mock = mockUns({
+      [ENSURE]: [BOTH_UNCHANGED, RECREATED],
+      [path]: NOT_GRANTED,
+      '/uns/collections/c-orders-2/records:bulkWrite': ok({ insertedCount: 2 }),
+    });
+    const data = client(mock);
+    const handle = data.collection(orders);
+    const page = handle.query.findCursorPage({}, { cursor: 'old-collection-token' });
+    expect((await failed(data.queryBatch({ page }))).status).toBe(403);
+    expect(mock.calls(ENSURE)).toHaveLength(2);
+    expect(mock.calls(path)).toHaveLength(1);
+  });
 });
 
 describe('collection operations', () => {
@@ -837,6 +852,31 @@ describe('collection operations', () => {
     const [first, second] = mock.calls('/uns/collections/c-orders/records:find');
     expect(first.body).toEqual({ collectionId: 'c-orders', filter: { status: 'OPEN' }, sort: [['code', -1]], limit: 3 });
     expect(second.body).toEqual({ collectionId: 'c-orders', filter: { status: 'OPEN' }, sort: [['code', -1]], limit: 3, cursor: 'n1' });
+  });
+
+  it('returns one keyset page and sends the continuation token only when requested', async () => {
+    const path = '/uns/collections/c-orders/records:find';
+    const mock = mockUns({ [ENSURE]: BOTH_UNCHANGED, [path]: [
+      ok({ items: [record('o-1', { code: 'A' })], pageInfo: { hasMore: true, nextCursor: 'after-a' } }),
+      ok({ items: [record('o-2', { code: 'A' })], pageInfo: { hasMore: false, nextCursor: null } }),
+    ] });
+    const handle = client(mock).collection(orders);
+    const filter = { status: 'OPEN' };
+    const options = { sort: { code: 1, _id: 1 }, projection: { code: 1 }, pageSize: 1 } as const;
+
+    const first = await handle.findCursorPage(filter, options);
+    expect(first).toEqual({
+      items: [{ _id: 'o-1', code: 'A', _meta: { revision: 2, createdAt: 1, updatedAt: 5 } }],
+      pageInfo: { hasMore: true, nextCursor: 'after-a' },
+    });
+    expect(mock.calls(path)).toHaveLength(1);
+    const second = await handle.findCursorPage(filter, { ...options, cursor: first.pageInfo.nextCursor });
+    expect(second.items.map(item => item._id)).toEqual(['o-2']);
+    expect(second.pageInfo).toEqual({ hasMore: false, nextCursor: null });
+    expect(mock.calls(path).map(call => call.body)).toEqual([
+      { collectionId: 'c-orders', filter, sort: [['code', 1], ['_id', 1]], projection: { code: 1 }, limit: 1 },
+      { collectionId: 'c-orders', filter, sort: [['code', 1], ['_id', 1]], projection: { code: 1 }, limit: 1, cursor: 'after-a' },
+    ]);
   });
 
   it('stops at the limit and returns findOne as null when empty', async () => {
@@ -1383,6 +1423,28 @@ describe('reads by ID and query batches', () => {
     expect(settled.good).toEqual({ ok: true, value: { count: 1, capped: false } });
     expect(settled.bad.ok).toBe(false);
     if (!settled.bad.ok) expect(settled.bad.error).toBeInstanceOf(DataError);
+  });
+
+  it('includes the opaque cursor in a batched keyset page alongside other reads', async () => {
+    const mock = mockUns({
+      [ENSURE]: BOTH_UNCHANGED,
+      [BATCH]: ok({ results: {
+        page: { ok: true, data: { items: [doc('o-2', { code: 'B' })], pageInfo: { ...pageInfo, mode: 'cursor', hasMore: true, nextCursor: 'after-b' } } },
+        count: { ok: true, data: { count: 4, capped: false } },
+      } }),
+    });
+    const data = client(mock);
+    const handle = data.collection(orders);
+    const result = await data.queryBatch({
+      page: handle.query.findCursorPage({}, { sort: { code: 1 }, projection: { code: 1 }, pageSize: 1, cursor: 'after-a' }),
+      count: handle.query.count(),
+    });
+    expect(result.page).toMatchObject({ items: [{ _id: 'o-2', code: 'B' }], pageInfo: { hasMore: true, nextCursor: 'after-b' } });
+    expect(result.count).toEqual({ count: 4, capped: false });
+    expect(mock.calls(BATCH).map(call => call.body)).toEqual([{ queries: [
+      { id: 'page', collectionId: 'c-orders', op: 'find', sort: [['code', 1]], projection: { code: 1 }, limit: 1, cursor: 'after-a' },
+      { id: 'count', collectionId: 'c-orders', op: 'count' },
+    ] }]);
   });
 
   it('returns aggregate continuation metadata and only reads the explicitly requested page', async () => {
