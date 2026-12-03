@@ -9,8 +9,8 @@
  */
 import type { UnsV2OperationName } from '../uns-v2/generated.js';
 import type { CallOptions, DataCall } from './call.js';
-import { collectionLabel, isCollectionDefinition, type CollectionTarget, type RecordMeta } from './define.js';
-import { DataError } from './error.js';
+import { collectionLabel, isCollectionDefinition, isReadOnlyDefinition, type CollectionTarget, type RecordMeta } from './define.js';
+import { collectionReadOnlyError, DataError } from './error.js';
 import { validateDocument, validateUpdate } from './schema.js';
 import { toSortPairs, type Filter, type Sort, type SortPairs } from './sort.js';
 
@@ -462,6 +462,11 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     return collectionLabel(this.definition);
   }
 
+  /** Read declarations (`access: 'read'`) refuse every write locally; nothing is sent. */
+  private assertWritable(): void {
+    if (isReadOnlyDefinition(this.definition)) throw collectionReadOnlyError(collectionLabel(this.definition));
+  }
+
   /**
    * One call with stale-ID recovery. A call continuing a cursor or
    * resumeAfter token of the old collection is not retried: the token means
@@ -724,6 +729,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
   async insertOne(document: TInput & { _id?: string }, options?: Extract<InsertOneOptions, { returnDocument?: 'none' }>): Promise<{ insertedId: string }>;
   async insertOne(document: TInput & { _id?: string }, options: InsertOneOptions): Promise<{ insertedId: string; value?: WithMeta<DeepPartial<T>> }>;
   async insertOne(document: TInput & { _id?: string }, options: InsertOneOptions = {}): Promise<{ insertedId: string; value?: WithMeta<T> | WithMeta<DeepPartial<T>> }> {
+    this.assertWritable();
     const { id, data } = validateDocument(this.definition, document as Record<string, unknown>);
     const result = await this.post<{ insertedId: string; value: UnsRecord }>('recordInsertOne', {
       id, data, idempotencyKey: options.idempotencyKey, returnDocument: options.returnDocument, projection: options.projection,
@@ -737,6 +743,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     documents: readonly (TInput & { _id?: string })[],
     options: { idempotencyKey?: string } = {},
   ): Promise<{ insertedCount: number; insertedIds: string[] }> {
+    this.assertWritable();
     if (documents.length === 0) return { insertedCount: 0, insertedIds: [] };
     assertAtomicBatch('insertMany', documents.length);
     const prepared = documents.map((document) => validateDocument(this.definition, document as Record<string, unknown>));
@@ -755,6 +762,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     update: Update,
     options: UpdateOptions = {},
   ): Promise<{ matchedCount: number; modifiedCount: number; upsertedId: string | null }> {
+    this.assertWritable();
     const result = await this.post<WriteResult>('recordUpdateOne', {
       filter,
       update: validateUpdate(this.definition, update),
@@ -781,6 +789,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     update: Update,
     options: Pick<UpdateOptions, 'arrayFilters'> & { resumeAfter?: string } = {},
   ): Promise<{ matchedCount: number; modifiedCount: number }> {
+    this.assertWritable();
     const validated = validateUpdate(this.definition, update);
     let matchedCount = 0;
     let modifiedCount = 0;
@@ -800,6 +809,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
    * `$currentDate` uses the same database transaction clock for every match.
    */
   async updateManyAtomic(filter: Filter, update: Update, options: UpdateManyAtomicOptions = {}): Promise<UpdateManyAtomicResult> {
+    this.assertWritable();
     const validated = validateUpdate(this.definition, update);
     if (options.requireIndexesReady && !isCollectionDefinition(this.definition)) {
       throw new TypeError('Atomic range index readiness requires a declared collection, not an external or existing-ID reference.');
@@ -852,6 +862,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     replacement: TInput,
     options: Omit<UpdateOptions, 'arrayFilters'> = {},
   ): Promise<{ matchedCount: number; modifiedCount: number; upsertedId: string | null }> {
+    this.assertWritable();
     const { data } = validateDocument(this.definition, replacement as Record<string, unknown>);
     const result = await this.post<WriteResult>('recordReplaceOne', {
       filter,
@@ -866,6 +877,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
 
   /** Soft-deletes one record; requires `uns.delete` on the App key. */
   async deleteOne(filter: Filter, options: Pick<UpdateOptions, 'expectedRevision' | 'sort' | 'idempotencyKey'> = {}): Promise<{ deletedCount: number }> {
+    this.assertWritable();
     const result = await this.post<WriteResult>(
       'recordDeleteOne',
       { filter, expectedRevision: options.expectedRevision, sort: toSortPairs(options.sort), idempotencyKey: options.idempotencyKey },
@@ -879,6 +891,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
    * key. Failures after committed deletes report them as updateMany does.
    */
   async deleteMany(filter: Filter, options: { resumeAfter?: string } = {}): Promise<{ deletedCount: number }> {
+    this.assertWritable();
     let deletedCount = 0;
     await this.writeEach('deleteMany', 'recordDeleteMany', { filter }, options.resumeAfter, (result) => {
       deletedCount += result.deletedCount ?? 0;
@@ -893,6 +906,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
    * returns null when another request moved the record first.
    */
   async findOneAndUpdate(filter: Filter, update: Update, options: FindOneAndOptions = {}): Promise<WithMeta<T> | null> {
+    this.assertWritable();
     const result = await this.post<{ value: UnsRecord | null }>('recordUpdateOne', {
       filter,
       update: validateUpdate(this.definition, update),
@@ -912,6 +926,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     replacement: TInput,
     options: Omit<FindOneAndOptions, 'arrayFilters'> = {},
   ): Promise<WithMeta<T> | null> {
+    this.assertWritable();
     const { data } = validateDocument(this.definition, replacement as Record<string, unknown>);
     const result = await this.post<{ value: UnsRecord | null }>('recordReplaceOne', {
       filter,
@@ -930,6 +945,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     filter: Filter,
     options: Pick<FindOneAndOptions, 'expectedRevision' | 'sort' | 'projection' | 'idempotencyKey'> = {},
   ): Promise<WithMeta<T> | null> {
+    this.assertWritable();
     const result = await this.post<{ value: UnsRecord | null }>(
       'recordDeleteOne',
       {
@@ -957,6 +973,7 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
     insertedIds: Record<number, string>;
     upsertedIds: Record<number, string>;
   }> {
+    this.assertWritable();
     assertAtomicBatch('bulkWrite', operations.length);
     const mapped = operations.map((operation) => {
       if ('insertOne' in operation) {

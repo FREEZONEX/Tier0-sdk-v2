@@ -24,7 +24,6 @@ interface AppContextItem {
   alias: string;
   collectionId: string;
   permissions: string[];
-  ownerAppId?: string;
 }
 
 function appContextPayload(collections: AppContextItem[]) {
@@ -39,7 +38,11 @@ function appContextPayload(collections: AppContextItem[]) {
       alias: item.alias,
       collectionId: item.collectionId,
       permissions: item.permissions,
-      ownerAppId: item.ownerAppId,
+      logicalId: item.collectionId,
+      face: 'published',
+      permissionLevel: item.permissions.includes('record:write') ? 'readwrite' : 'read',
+      previewReadsPublished: false,
+      publishState: 'active',
       recordSchema: { type: 'object', properties: {} },
       revision: 1,
       indexStatus: [],
@@ -107,10 +110,10 @@ describe('external { alias } collection references', () => {
     expect(isCollectionIdReference(idRef)).toBe(true);
   });
 
-  it('rejects external alias collisions with declared owned collections (case-insensitive) and malformed references', () => {
+  it('resolves an alias reference equal to a declaration (case-insensitive) to that declaration, and rejects malformed references', () => {
     const data = createDataClient({ collections: [owned] });
-    expect(() => data.collection({ alias: 'orders' })).toThrow(/conflicts with a declared collection/);
-    expect(() => data.collection({ alias: 'ORDERS' })).toThrow(/conflicts with a declared collection/);
+    expect(data.collection({ alias: 'orders' })).toBe(data.collection(owned));
+    expect(data.collection({ alias: 'ORDERS' })).toBe(data.collection(owned));
     expect(() => data.collection({ alias: '' })).toThrow(/must match/);
     expect(() => data.collection({ alias: '1bad' })).toThrow(/must match/);
     expect(() => data.collection({ collectionId: 'c-1', alias: 'ext' } as never)).toThrow(/not both/);

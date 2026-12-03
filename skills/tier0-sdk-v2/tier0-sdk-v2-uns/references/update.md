@@ -23,11 +23,13 @@ metadataUpdateOne 的 update 使用 $set/$unset/$setOnInsert，metadataReplaceOn
 
 ## 已有集合授权给 App
 
+关联（Grant）把一张已有的数据表交给 App 使用，档位只有 `read`（读记录和样本）和 `readwrite`（再加写入和删除）。App 代码用同一个 alias 声明这张表（`defineCollection({ alias, access })`）。
+
 Builder 用平台注入的系统身份主动完成同一工作区内的目标 App 授权，当前绑定 App 是构建上下文；不从对话用户角色取得权限。外部个人/Agent Key 按自身当前管理权限调用同一入口。App 运行 Key 不能管理授权。
 
-1. 确定真实 appId/collectionId 及业务所需 record:read/write/delete、sample:read/write。
+1. 确定真实 appId、collectionId（表的发布面 ID，草稿面 ID 会被拒绝）和业务所需档位 read / readwrite。授予 readwrite 需要操作者有 uns.write 和 uns.delete。
 2. appDataPolicyGet 读取当前 status/revision。
-3. appDataPolicyUpdate 提交 changes 增量；upsert 指定该集合完整目标权限，alias 可选，其他授权保留。
+3. appDataPolicyUpdate 提交 changes 增量；upsert 指定该集合的目标档位 `permissionLevel`，alias 可选，其他授权保留。Get 返回的 `permissions` 是由档位派生的只读字段，不要自己改。
 
 ```ts
 import { createClient, type Tier0Client } from '@tier0/sdk-v2';
@@ -41,12 +43,12 @@ export async function grantRead(appId: string, collectionId: string, intentKey: 
   }
   return client.uns.appDataPolicyUpdate({
     appId, expectedRevision: isNewPolicy ? 0 : revision, status: isNewPolicy ? 'active' : current.data.status,
-    changes: [{ action: 'upsert', collectionId, permissions: ['record:read'] }],
+    changes: [{ action: 'upsert', collectionId, permissionLevel: 'read' }],
     idempotencyKey: intentKey, dryRun: false,
   });
 }
 ```
 
-该示例将目标集合权限设为只读；扩展授权时按目标保留所需已有权限。changes 与全量 collections 二选一，不能把增量当全量覆盖。revision 为 0（包括 bigint 的 0n）表示尚未创建策略，即使 get 返回 disabled，也以 active 初始化；已有 disabled 策略停止关联，不顺便启用。已有 active 策略继续使用当前状态。版本冲突重读重算，unknown 先核对。
+该示例把目标表关联为只读；需要写入时改成 `permissionLevel: 'readwrite'`。changes 与全量 collections 二选一，不能把增量当全量覆盖。revision 为 0（包括 bigint 的 0n）表示尚未创建策略，即使 get 返回 disabled，也以 active 初始化；已有 disabled 策略停止关联，不顺便启用。已有 active 策略继续使用当前状态。版本冲突重读重算，unknown 先核对。
 
-检查 committed，再用真实 App context 与运行时请求确认所需数据可用。管理身份能读到不代表 App 能读；授权下个请求生效，不需重新发布。复用原集合，不复制数据或改变 ownerAppId。
+检查 committed，再用真实 App context 与运行时请求确认所需数据可用。管理身份能读到不代表 App 能读；授权下个请求生效，不需重新发布。关联的是原来那张表（`collectionId` 填发布面 ID），不复制数据；关联档位只有 `read` 和 `readwrite`。预览用自己的草稿面，草稿面在首次预览访问时按表的当前结构建出。「预览看发布数据」（`previewReadsPublished`）只能配 `read`，只能由用户本人会话打开。

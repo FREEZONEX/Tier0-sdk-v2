@@ -6788,7 +6788,7 @@
                     "items": {
                       "$ref": "#/components/schemas/CloudAppDataGrant"
                     },
-                    "description": "显式完整替换全部授权；与 changes 恰好选择一种。"
+                    "description": "Explicit full replacement of all links; exactly one of collections or changes. At most 128 links per App (409 APP_QUOTA_EXCEEDED data.reason=APP_LINK_LIMIT_EXCEEDED)."
                   },
                   "idempotencyKey": {
                     "type": "string",
@@ -6807,7 +6807,7 @@
                     "items": {
                       "$ref": "#/components/schemas/CloudAppDataGrantChange"
                     },
-                    "description": "按 collectionId 原子增量更新，不同条目不得重复同一集合。新授权须给出 alias 和权限；更新省略字段保持原值。"
+                    "description": "Atomic incremental update keyed by collectionId; entries must not repeat a Collection. A new link needs permissionLevel; omitted fields keep their value."
                   }
                 },
                 "required": [
@@ -6928,6 +6928,14 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "face": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "published"
+                    ],
+                    "description": "Platform-internal per-App system key only: which face to resolve (default published). App keys resolve the face from their runtime; a different face returns 403 FORBIDDEN data.reason=FACE_MISMATCH."
+                  },
                   "appId": {
                     "type": "string",
                     "format": "uuid",
@@ -7008,7 +7016,7 @@
                   "collections": {
                     "type": "array",
                     "minItems": 1,
-                    "maxItems": 64,
+                    "maxItems": 128,
                     "items": {
                       "$ref": "#/components/schemas/CloudAppCollectionDeclaration"
                     }
@@ -7017,6 +7025,14 @@
                     "type": "boolean",
                     "default": false,
                     "description": "true 仅校验；false 执行写入。"
+                  },
+                  "face": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "published"
+                    ],
+                    "description": "Platform-internal per-App system key only: which face the declarations apply to (default published). App keys use their runtime face (preview: draft, deployed: published); a different face returns 403 data.reason=FACE_MISMATCH."
                   },
                   "appId": {
                     "type": "string",
@@ -7027,7 +7043,7 @@
                 "required": [
                   "collections"
                 ],
-                "description": "App 运行时和 worker 声明本 App 的集合。只创建或加宽（join），永不收窄；整批一个事务。"
+                "description": "Declare the tables an App uses. Only creates or safely widens (join), never narrows; one transaction per request, serialized per logical table."
               },
               "example": {
                 "collections": [
@@ -16864,7 +16880,8 @@
             "items": {
               "type": "string"
             },
-            "type": "array"
+            "type": "array",
+            "description": "Effective permissions: the link level intersected with the Key; a preview caller resolved to the published face only gets reads."
           },
           "recordSchema": {
             "$ref": "#/components/schemas/Schema"
@@ -16893,9 +16910,37 @@
             "nullable": true,
             "description": "集合的 TTL 规则；没有时为 null。"
           },
-          "ownerAppId": {
+          "logicalId": {
             "type": "string",
-            "description": "集合所属 App；与当前 appId 相同为自有集合，不同为其他 App 授权来的集合；工作区集合省略。"
+            "description": "Logical table ID (= published face ID); links, Topics and Streams refer to it."
+          },
+          "face": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published"
+            ],
+            "description": "Face of collectionId resolved for this caller: preview credentials use the draft face (a read link with previewReadsPublished uses the published face), deployed credentials the published face."
+          },
+          "permissionLevel": {
+            "type": "string",
+            "enum": [
+              "read",
+              "readwrite"
+            ],
+            "description": "Level of the App link."
+          },
+          "previewReadsPublished": {
+            "type": "boolean",
+            "description": "read link only: preview credentials read the published face."
+          },
+          "publishState": {
+            "type": "string",
+            "enum": [
+              "unpublished",
+              "active"
+            ],
+            "description": "State of the published face; unpublished until the first publish of a table created in a Builder."
           },
           "name": {
             "type": "string",
@@ -16911,6 +16956,21 @@
               "type": "string"
             },
             "description": "集合所在目录自工作区根开始的目录名，与 appCollectionsEnsure 的 directoryPath 同形；集合在根下时为 []。"
+          },
+          "autoIndexes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudAutoIndex"
+            },
+            "description": "平台为该集合 Record 查询自动维护的索引；不需要也不能在 indexes 里声明。"
+          },
+          "slowShapes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudSlowQueryShape"
+            },
+            "maxItems": 5,
+            "description": "最近 24 小时的慢查询形状（p95 ≥ 200 ms 或出现超时），按 p95 降序最多 5 条；只用于改进查询写法，不需要为此修改 indexes。"
           }
         },
         "required": [
@@ -16918,11 +16978,18 @@
           "collectionId",
           "permissions",
           "recordSchema",
+          "logicalId",
+          "face",
+          "permissionLevel",
+          "previewReadsPublished",
+          "publishState",
           "revision",
           "indexStatus",
           "ttl",
           "name",
-          "directoryPath"
+          "directoryPath",
+          "autoIndexes",
+          "slowShapes"
         ],
         "type": "object"
       },
@@ -16976,6 +17043,13 @@
           },
           "limits": {
             "$ref": "#/components/schemas/CloudAppDataLimits"
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudAppCollectionUnavailable"
+            },
+            "description": "Linked tables the caller cannot use right now (for example the draft face exceeds the workspace index quota); they are not in collections."
           }
         },
         "required": [
@@ -16985,7 +17059,8 @@
           "collections",
           "platformPermissions",
           "dataState",
-          "limits"
+          "limits",
+          "unavailable"
         ],
         "type": "object"
       },
@@ -17441,7 +17516,7 @@
       },
       "IndexSpec": {
         "additionalProperties": false,
-        "description": "index declaration. Unique is supported only for Record B-tree indexes; GIN takes one path. Unique values retain JSON types, exclude soft-deleted Records, allow missing paths, and treat explicit JSON null as a value. Constraints become effective only when indexStatus.state=ready.",
+        "description": "index declaration. Unique is supported only for Record B-tree indexes; GIN takes one path. Unique values retain JSON types, exclude soft-deleted Records, allow missing paths, and treat explicit JSON null as a value. Constraints become effective only when indexStatus.state=ready. Non-unique, non-TTL Record declarations (plain btree, GIN) are deprecated: they are still accepted and stored, but only as hints; the platform maintains the physical indexes from observed queries (indexStatus.managedBy=platform).",
         "oneOf": [
           {
             "not": {
@@ -17584,12 +17659,21 @@
               "managedAtSource"
             ],
             "type": "string"
+          },
+          "managedBy": {
+            "type": "string",
+            "enum": [
+              "app",
+              "platform"
+            ],
+            "description": "app：App 负责的约束（唯一索引、TTL，以及 Sample 索引），state 为真实状态；platform：Record 上非唯一、非 TTL 的声明，只作为提示，物理上由平台按查询自动维护，state 恒为 ready。"
           }
         },
         "required": [
           "name",
           "spec",
-          "state"
+          "state",
+          "managedBy"
         ],
         "type": "object"
       },
@@ -21326,7 +21410,20 @@
           "collectionId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "description": "Logical table ID (= published face Collection ID). A draft face ID returns 422 INVALID_REQUEST data.reason=DRAFT_FACE_NOT_LINKABLE."
+          },
+          "permissionLevel": {
+            "type": "string",
+            "enum": [
+              "read",
+              "readwrite"
+            ],
+            "description": "read or readwrite (readwrite includes delete). manage and unknown levels return 422 INVALID_REQUEST data.reason=PERMISSION_LEVEL_UNSUPPORTED."
+          },
+          "previewReadsPublished": {
+            "type": "boolean",
+            "description": "read links only: preview credentials read the published face instead of the draft face (never write it). Only the user's own session can turn it on (403 data.reason=PREVIEW_READS_PUBLISHED_REQUIRES_USER); on readwrite it returns 422 data.reason=PREVIEW_READS_PUBLISHED_REQUIRES_READ. Default false."
           },
           "permissions": {
             "type": "array",
@@ -21342,12 +21439,14 @@
                 "sample:read",
                 "sample:write"
               ]
-            }
+            },
+            "readOnly": true,
+            "description": "Derived from permissionLevel (read = record:read [+ sample:read]; readwrite = record:read/write/delete [+ sample:read/write]). Read only: when sent it must equal the derived list (so a policy read back can be written unchanged), otherwise 422 INVALID_REQUEST data.reason=PERMISSION_LEVEL_UNSUPPORTED."
           }
         },
         "required": [
           "collectionId",
-          "permissions"
+          "permissionLevel"
         ]
       },
       "CloudAppDataPolicy": {
@@ -21429,7 +21528,7 @@
           },
           "indexes": {
             "type": "array",
-            "maxItems": 16,
+            "maxItems": 500,
             "items": {
               "$ref": "#/components/schemas/IndexSpec"
             },
@@ -21450,13 +21549,28 @@
               "maxLength": 63
             },
             "description": "从 Workspace 根开始的真实业务目录名称路径。新 alias 必填；既有 alias 可省略，声明路径变化只返回 ignored，不移动集合。按父目录和名称逐级复用存活目录，缺失则原子创建；归档或非目录同名冲突拒绝，不恢复目录、不更改额外权限。工业数据优先按 ISA-95 Enterprise → Site → Area → Work Center → Work Unit，只声明业务已知且有意义的层级，可跳过不适用层级；非工业业务使用真实业务层级，不机械补齐五级。允许在真实设备作用范围下增加 MES、App 或业务模块目录，例如 工厂/产线/MES/工单；禁止的是把不同设备范围的数据统一放进根目录 App 容器。"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "readwrite"
+            ],
+            "default": "readwrite",
+            "description": "readwrite (default) creates the logical table when the App has no link with this alias and may widen it; read never creates or changes a table: it only verifies the linked face (verified / incompatible / unbound). read declarations must not declare indexes (422 data.reason=READ_DECLARATION_HAS_INDEXES)."
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Platform-internal per-App system key only, after the user confirmed a shared widening: the face revision the user saw. A different current revision fails the whole request with 409 VERSION_CONFLICT data.reason=SCHEMA_REVISION_CHANGED. App keys return 422 data.reason=EXPECTED_REVISION_NOT_ALLOWED."
           }
         },
         "required": [
           "alias",
           "name",
           "recordSchema"
-        ]
+        ],
+        "description": "One table declaration. Resolved by the App link with this alias (case-insensitive)."
       },
       "CloudAppCollectionSchemaNote": {
         "type": "object",
@@ -21478,8 +21592,7 @@
               "UNDECLARED_INDEX",
               "ANNOTATION_NOT_APPLIED",
               "DIRECTORY_PATH_NOT_APPLIED",
-              "TTL_RETAINED",
-              "OWNER_APP_TRASHED"
+              "TTL_RETAINED"
             ]
           },
           "message": {
@@ -21500,8 +21613,10 @@
             "enum": [
               "REQUIRED_NOT_ENFORCED",
               "INDEX_BUILD_FAILED",
-              "OLD_WRITERS_REJECTED"
-            ]
+              "OLD_WRITERS_REJECTED",
+              "GRANT_LEVEL_READ"
+            ],
+            "description": "GRANT_LEVEL_READ: the declaration is readwrite but the App link is read; the table is only verified, never changed."
           },
           "path": {
             "type": "string"
@@ -21524,11 +21639,41 @@
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$",
             "description": "App 内集合别名，不区分大小写唯一；与 src/data/collections.ts 的 alias 一致。"
           },
+          "logicalId": {
+            "type": "string",
+            "maxLength": 128,
+            "nullable": true,
+            "description": "Logical table ID (= published face ID); \"\" for unbound, null when a dryRun would create it."
+          },
           "collectionId": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 128,
-            "nullable": true
+            "nullable": true,
+            "description": "Physical Collection ID of the resolved face; \"\" for unbound, null when a dryRun would create it."
+          },
+          "face": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published"
+            ],
+            "description": "Face of collectionId (preview callers: draft; deployed: published; a read link with previewReadsPublished: published)."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "readwrite"
+            ]
+          },
+          "permissionLevel": {
+            "type": "string",
+            "enum": [
+              "read",
+              "readwrite"
+            ],
+            "nullable": true,
+            "description": "Level of the App link; null when unbound."
           },
           "revision": {
             "type": "integer",
@@ -21538,9 +21683,15 @@
             "type": "string",
             "enum": [
               "created",
+              "activated",
+              "widened",
               "unchanged",
-              "widened"
-            ]
+              "verified",
+              "incompatible",
+              "unbound",
+              "needsConfirmation"
+            ],
+            "description": "created: new logical table and link; activated: first publish copied the draft structure to the unpublished published face (no records); widened / unchanged: safe join applied / nothing to do; verified / incompatible: read link checked; unbound: read declaration without a link; needsConfirmation: shared face, nothing changed, see confirmation."
           },
           "ignored": {
             "type": "array",
@@ -21563,11 +21714,34 @@
               "$ref": "#/components/schemas/IndexState"
             },
             "description": "当前索引状态；只有 state=ready 的唯一索引可用于 upsert。"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/CloudAppCollectionChanges"
+          },
+          "confirmation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudAppCollectionConfirmation"
+              }
+            ],
+            "nullable": true
+          },
+          "incompatibility": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudAppCollectionIncompatibility"
+              }
+            ],
+            "nullable": true
           }
         },
         "required": [
           "alias",
+          "logicalId",
           "collectionId",
+          "face",
+          "access",
+          "permissionLevel",
           "revision",
           "status",
           "ignored",
@@ -22095,7 +22269,8 @@
           "collectionId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "description": "Logical table ID (= published face Collection ID)."
           },
           "alias": {
             "type": "string",
@@ -22108,26 +22283,13 @@
             "type": "string",
             "enum": [
               "read",
-              "readwrite",
-              "manage"
+              "readwrite"
             ],
-            "description": "业务记录权限预设：只读、读写、管理（包含删除）。与 permissions 互斥；不自动授予 Sample 权限。"
+            "description": "read or readwrite (readwrite includes delete); required for a new link, omitted keeps the current level. manage returns 422 data.reason=PERMISSION_LEVEL_UNSUPPORTED."
           },
-          "permissions": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 5,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "enum": [
-                "record:read",
-                "record:write",
-                "record:delete",
-                "sample:read",
-                "sample:write"
-              ]
-            }
+          "previewReadsPublished": {
+            "type": "boolean",
+            "description": "read links only; omitted keeps the current value. Changing the level to readwrite must turn it off in the same change. Turning it on requires the user's own session (PREVIEW_READS_PUBLISHED_REQUIRES_USER)."
           }
         },
         "required": [
@@ -22135,14 +22297,6 @@
           "collectionId"
         ],
         "allOf": [
-          {
-            "not": {
-              "required": [
-                "permissionLevel",
-                "permissions"
-              ]
-            }
-          },
           {
             "anyOf": [
               {
@@ -22176,7 +22330,7 @@
                     },
                     {
                       "required": [
-                        "permissions"
+                        "previewReadsPublished"
                       ]
                     }
                   ]
@@ -30622,6 +30776,9 @@
                 "items": {
                   "$ref": "#/components/schemas/CloudAppCollectionEnsureResult"
                 }
+              },
+              "quota": {
+                "$ref": "#/components/schemas/CloudAppCollectionsIndexQuota"
               }
             },
             "required": [
@@ -37332,6 +37489,670 @@
           "transactionTime",
           "replayed",
           "dryRun"
+        ]
+      },
+      "CloudAutoIndex": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(auto|query)-index-[0-9a-f]{32}$",
+            "description": "自动索引的任务 ID（autoIndexes[].id）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "主物理索引名；新建的为 qa_ 前缀，接管的存量索引保留原名。"
+          },
+          "physicalNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "description": "全部物理索引名；接管的存量普通索引可能是 _j、_v 一对，新建的只有一个。"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CloudAutoIndexSpec"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "building",
+              "ready",
+              "replacing",
+              "removing",
+              "failed"
+            ],
+            "description": "replacing 表示正在被更优的索引替换，替换完成前仍然可用。"
+          },
+          "error": {
+            "type": "string",
+            "description": "state=failed 时的错误码。"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "auto"
+            ]
+          },
+          "takenOver": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 表示由存量普通声明索引接管而来，0 表示平台新建。"
+          },
+          "pinned": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 表示已固定：平台不删除、不重建；0 表示未固定。"
+          },
+          "reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudAutoIndexReason"
+              }
+            ],
+            "nullable": true,
+            "description": "新建原因；接管的存量索引为 null。"
+          },
+          "p95AfterMs": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true,
+            "description": "就绪 24 小时后同一查询的 p95 耗时（毫秒）；尚未复核为 null。"
+          },
+          "replaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "本索引替换掉的旧索引 ID。"
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "任务创建时间，Unix 毫秒。"
+          },
+          "lastUsedAt": {
+            "type": "integer",
+            "nullable": true,
+            "description": "最近一次观察到被查询使用的时间（按天快照，Unix 毫秒）；没有记录为 null。"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "physicalNames",
+          "spec",
+          "state",
+          "origin",
+          "takenOver",
+          "pinned",
+          "reason",
+          "p95AfterMs",
+          "replaces",
+          "createdAt",
+          "lastUsedAt"
+        ],
+        "description": "平台为 Record 查询自动维护的索引。"
+      },
+      "CloudAutoIndexSpec": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "description": "各列字段路径，顺序与 fields 一致。"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudAutoIndexField"
+            },
+            "minItems": 1,
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "paths",
+          "fields"
+        ],
+        "description": "自动索引规格：最多 3 列，等值列在前，然后排序列，最后一个范围列。"
+      },
+      "CloudAutoIndexField": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "业务字段路径，与 indexes 声明写法相同，不带 data. 前缀。"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "form": {
+            "type": "string",
+            "enum": [
+              "json",
+              "scalar"
+            ],
+            "description": "json：过滤列（等值、$in、范围），按 JSON 原值比较；scalar：排序列，按标量比较（数字、布尔按类型）。"
+          }
+        },
+        "required": [
+          "field",
+          "direction",
+          "form"
+        ],
+        "description": "自动索引的一列。"
+      },
+      "CloudAutoIndexReason": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shapeHash": {
+            "type": "string",
+            "description": "查询形状哈希，与 slowShapes[].shapeHash 对应。"
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "建索引前统计窗口内的调用次数。"
+          },
+          "p95BeforeMs": {
+            "type": "number",
+            "minimum": 0,
+            "description": "建索引前的 p95 耗时（毫秒）。"
+          },
+          "timeouts": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "建索引前统计窗口内的 QUERY_TIMEOUT 次数。"
+          }
+        },
+        "required": [
+          "shapeHash",
+          "calls",
+          "p95BeforeMs",
+          "timeouts"
+        ],
+        "description": "为哪类查询建的索引；只有查询形状和统计，不含查询值。"
+      },
+      "CloudSlowQueryShape": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shapeHash": {
+            "type": "string",
+            "description": "查询形状哈希。"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "find",
+              "count",
+              "aggregate",
+              "lookup",
+              "updateMany",
+              "deleteMany"
+            ],
+            "description": "查询类型；findPage 与 queryBatch 计入 find 或 count，$lookup 关联查询记为 lookup。"
+          },
+          "eq": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "等值条件字段。"
+          },
+          "in": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "$in 条件字段。"
+          },
+          "range": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "范围条件字段（$gt、$gte、$lt、$lte）。"
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudSlowQuerySortField"
+            },
+            "description": "排序字段与方向。"
+          },
+          "noIndexable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "无法用索引加速的条件运算符，例如 $regex、$ne、$or。"
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "最近 24 小时调用次数。"
+          },
+          "p95Ms": {
+            "type": "number",
+            "minimum": 0,
+            "description": "最近 24 小时 p95 耗时（毫秒，按直方图估算）。"
+          },
+          "timeouts": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "最近 24 小时 QUERY_TIMEOUT 次数。"
+          },
+          "advice": {
+            "$ref": "#/components/schemas/CloudSlowQueryAdvice"
+          }
+        },
+        "required": [
+          "shapeHash",
+          "op",
+          "eq",
+          "in",
+          "range",
+          "sort",
+          "noIndexable",
+          "calls",
+          "p95Ms",
+          "timeouts",
+          "advice"
+        ],
+        "description": "慢查询形状：只有字段路径和统计，不含查询值。"
+      },
+      "CloudSlowQuerySortField": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "direction"
+        ]
+      },
+      "CloudSlowQueryAdvice": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "处理结论：indexed 已有索引覆盖；building 正在建索引（见 indexId）；observing 未达到建索引条件，继续观察；notIndexable 条件无法用索引加速，需改查询写法；collectionTooSmall 集合太小；writeHeavy 写多读少；quotaFull 索引配额已满；disabled 规格已禁用；cooldown 7 天内删过该规格；adviseOnly 当前只给建议不执行；deferred 体积或磁盘水位超限，只给建议。可能增加新值，未知值按 observing 处理。"
+          },
+          "indexId": {
+            "type": "string",
+            "description": "相关的自动索引 ID；没有时省略。"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "description": "平台对该查询形状的处理结论。"
+      },
+      "CloudAppCollectionUnavailable": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "type": "string"
+          },
+          "logicalId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "INDEX_QUOTA_EXCEEDED: the draft face could not be created within the workspace index quota."
+          }
+        },
+        "required": [
+          "alias",
+          "logicalId",
+          "reason"
+        ],
+        "description": "A linked table the caller cannot use right now; it is not in collections[]."
+      },
+      "CloudAppCollectionChanges": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Schema difference of the declaration. Always on dryRun; otherwise for widened, activated and needsConfirmation. status=created lists every field path (nested included); existing tables list only the roots of new subtrees.",
+        "properties": {
+          "addedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "addedEnumValues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {}
+                }
+              },
+              "required": [
+                "path",
+                "values"
+              ]
+            }
+          },
+          "addedUnique": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "addedTtl": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "field",
+                "seconds"
+              ]
+            }
+          },
+          "keptRemovedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "声明里没有、存储保留的字段路径（ensure 不删除字段）。"
+          },
+          "directoryChanged": {
+            "type": "boolean"
+          },
+          "nameChanged": {
+            "type": "boolean"
+          },
+          "descriptionChanged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "addedPaths",
+          "addedEnumValues",
+          "addedUnique",
+          "addedTtl",
+          "keptRemovedPaths",
+          "directoryChanged",
+          "nameChanged",
+          "descriptionChanged"
+        ]
+      },
+      "CloudAppCollectionConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^scr_[0-9a-f]{32}$",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "Pending schema change request recorded for a preview caller (not on dryRun). Confirm it with schemaChangeRequestConfirm (user session only)."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current revision of the target face; the confirmed change is applied only while it is unchanged."
+          },
+          "changeDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "sha256 of the canonical JSON {logicalId, face, declaration}."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Request expiry in Unix milliseconds (7 days); absent without requestId."
+          },
+          "affectedApps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudAffectedApp"
+            }
+          },
+          "affectedTopics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudAffectedTopic"
+            }
+          },
+          "affectedStreams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudAffectedStream"
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "changeDigest",
+          "affectedApps",
+          "affectedTopics",
+          "affectedStreams"
+        ],
+        "description": "Only for status=needsConfirmation: the face is shared with other readwrite Apps, so the widening waits for a user confirmation."
+      },
+      "CloudAffectedApp": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "appId": {
+            "type": "string"
+          },
+          "appName": {
+            "type": "string",
+            "description": "App name; \"\" when it cannot be read."
+          },
+          "permissionLevel": {
+            "type": "string",
+            "enum": [
+              "read",
+              "readwrite"
+            ]
+          },
+          "inTrash": {
+            "type": "boolean",
+            "description": "The App is in the App trash; its link still counts."
+          }
+        },
+        "required": [
+          "appId",
+          "appName",
+          "permissionLevel",
+          "inTrash"
+        ],
+        "description": "Another App linked to the same logical table (both levels, including Apps in the trash)."
+      },
+      "CloudAffectedTopic": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "CloudAffectedStream": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "maxLength": 19
+          },
+          "name": {
+            "type": "string"
+          },
+          "app": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "appId": {
+                    "type": "string"
+                  },
+                  "env": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "published"
+                    ]
+                  }
+                },
+                "required": [
+                  "appId",
+                  "env"
+                ]
+              }
+            ],
+            "description": "Stream owner App and its env (draft / published Stream); null for a Stream without an App owner."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "app"
+        ]
+      },
+      "CloudAppCollectionIncompatibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "missingPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Declared paths (or required paths) the bound face does not provide."
+          },
+          "typeConflicts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "actual": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "expected",
+                "actual"
+              ]
+            }
+          }
+        },
+        "required": [
+          "missingPaths",
+          "typeConflicts"
+        ],
+        "description": "Only for status=incompatible: why the read-linked face does not satisfy the declaration."
+      },
+      "CloudAppCollectionsIndexQuota": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "仅 dryRun 返回：本次保存的 App 负责索引（唯一、TTL 等）净增量与租户物理索引配额；超出时整个请求返回 INDEX_QUOTA_EXCEEDED。",
+        "properties": {
+          "indexNetIncrease": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "current": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "indexNetIncrease",
+          "current",
+          "limit"
         ]
       }
     }

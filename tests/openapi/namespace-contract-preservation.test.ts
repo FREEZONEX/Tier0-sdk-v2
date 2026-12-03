@@ -47,7 +47,7 @@ it('preserves the reviewed business-name Namespace contract with explicit App co
     visit(schemas[name]);
   }
   expect(Object.keys(operations)).toHaveLength(53);
-  expect(Object.keys(schemas)).toHaveLength(198);
+  expect(Object.keys(schemas)).toHaveLength(213);
   // Verify the approved context and neutral view deltas before comparing all
   // other operations and reachable schemas to the reviewed business-name digest.
   const appContext = schemas.AppContext as {
@@ -164,5 +164,19 @@ it('preserves the reviewed business-name Namespace contract with explicit App co
   // documents the new accumulators. Operations and schema membership are unchanged.
   // SDK #108 synced the aggregate explain request and response from Backend b9553f824f.
   // No other reachable schema or operation changed; record-explain.test.ts covers both result shapes.
-  expect(digest).toBe('7b487ecb9a3a48cc1cd7cd7c5cb03a5cc6e7082aa1c44c1ba602e1f25a22e2bc');
+  // Re-pinned for committed Backend af1c83078 (scope app-collection-faces): ensure declarations gain access and
+  // expectedRevision, the ensure and context requests gain face, ensure results gain logicalId / face / access /
+  // permissionLevel, the eight statuses and changes / confirmation / incompatibility; AppContext gains unavailable and
+  // each collection logicalId / face / permissionLevel / previewReadsPublished / publishState instead of ownerAppId,
+  // plus the auto-index fields upstream already serves there (autoIndexes, slowShapes, IndexState.managedBy). Grants
+  // are two levels with previewReadsPublished. 15 reachable schemas were added; no operation was added or removed.
+  type Props = { properties: Record<string, { enum?: unknown[] }> };
+  expect((schemas.CloudAppCollectionDeclaration as Props).properties.access.enum).toEqual(['read', 'readwrite']);
+  expect((schemas.CloudAppCollectionEnsureResult as Props).properties.status.enum).toEqual(
+    ['created', 'activated', 'widened', 'unchanged', 'verified', 'incompatible', 'unbound', 'needsConfirmation']);
+  expect((schemas.AppCollectionContext as Props).properties).not.toHaveProperty('ownerAppId');
+  expect((schemas.AppCollectionContext as Props).properties.face.enum).toEqual(['draft', 'published']);
+  expect((schemas.CloudAppDataGrant as Props).properties.permissionLevel.enum).toEqual(['read', 'readwrite']);
+  expect((schemas.CloudAppDataGrant as Props).properties).not.toHaveProperty('devWritable');
+  expect(digest).toBe('1e81afe6726b40eb64a0e8fa212fb145047261eeb89554d0a56b4ca9534b6913');
 });

@@ -1,6 +1,6 @@
 # 创建 Stream
 
-`client.stream.documents.create` 保存草稿，不自动发布。传互斥的 `program` 或 `document`；dryRun 默认为 false，true 仅预检。已有 Source 回执和目标 Collection 时直接复用，不增加固定 probe/validate 步骤。
+`client.stream.documents.create` 保存未发布修订，不自动发布。传互斥的 `program` 或 `document`；dryRun 默认为 false，true 仅预检。已有 Source 回执和目标 Collection 时直接复用，不增加固定 probe/validate 步骤。
 
 ## 周期 HTTP 采集示例
 
@@ -50,7 +50,7 @@ export async function createHttpStream(
 
 - program 推荐用 sourceBindings 的 sourceId/configRevision/acquisition，也可用带 alias/resources 的 sources，二者互斥；原生 document 使用 sources。取 Source 返回的 configRevision；旧 Cloud 本地文档缺少该字段时才沿用其 revision，不用本地文档修订推算远端配置修订。script 始终为 `{code,timeoutMs}`，不是字符串。
 - 远端绑定可用 `target:{fleetNodeId,sourceId,configRevision}` 替代本地 sourceId/configRevision。使用发现得到的节点身份；target 只选址，不放凭据，不手工拼 edge:// 引用。
-- 检查返回 data 是含 id/revision/document 的已保存草稿，再交给 [发布](deploy.md)。dryRun 结果不产生可发布的新草稿。
+- 检查返回 data 是含 id/revision/document 的已保存未发布修订，再交给 [发布](deploy.md)。dryRun 结果不产生可发布的新修订。
 - 静态校验和 isolated-sample 不执行所有动态请求。发布后按实际入口查看运行并读回业务记录，见 [验收](lifecycle.md)。
 
 Source 创建和凭据格式见 [Source 创建](../../tier0-sdk-v2-source/references/create.md)。
