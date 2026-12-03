@@ -1,6 +1,6 @@
 # Schema 演进
 
-JSONB 存储仍受 Schema、索引和 Topic 字段引用约束。ensure 只放宽，允许预览与旧部署的声明同时使用同一集合；它不迁移、转换或清空记录。
+JSONB 存储仍受 Schema、索引和 Topic 字段引用约束。ensure 只放宽，不迁移、转换或清空记录。预览的声明作用于草稿面，发布时才作用于发布面，所以新旧声明可以同时在用。别的 App 也读写关联的共享表，加宽要用户确认（预览里抛 `SCHEMA_CONFIRMATION_REQUIRED`）；只读声明永不改表。
 
 | 改动 | 做法 |
 | --- | --- |
@@ -29,4 +29,4 @@ export function replacement(declaration: CollectionDefinition, expectedRevision:
 
 普通 metadataUpdateOne 的 $set.recordSchema 同样替换完整 Schema，但集合有数据时仅接受兼容放宽，不能把它当绕过存量校验的入口。revision 冲突重新读取比较，不自动覆盖。
 
-修改 seed 不重写种子；删除记录会影响同一集合的预览与部署，并物理删除关联 Sample。归档与恢复见 [回收规则](../../tier0-sdk-v2-uns/references/delete.md#回收规则)。
+修改 seed 不重写种子；删除记录只影响当前这一面（预览删的是草稿数据），并物理删除关联 Sample。归档与恢复见 [回收规则](../../tier0-sdk-v2-uns/references/delete.md#回收规则)。

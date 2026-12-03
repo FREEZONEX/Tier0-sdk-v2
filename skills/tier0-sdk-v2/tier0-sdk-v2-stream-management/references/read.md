@@ -3,7 +3,7 @@
 | SDK 方法 | 输入 | 结果 |
 | --- | --- | --- |
 | programs.list | page、size、search、sourceId、status、archived | list、total、hasMore、nextPage |
-| documents.get | id、view:summary/full | 草稿状态与修订；full 含 document、可能含 activeDocument |
+| documents.get | id、view:summary/full | 未发布修订的状态与修订号；full 含 document、可能含 activeDocument |
 | observations.get | id | 运行窗口与积压 |
 | runs.list | id、size、cursor | items、nextCursor |
 | programs.versions.list | id、page、size | 历史版本，含 versionId |
@@ -27,7 +27,7 @@ export async function readPublishedRuns(
 }
 ```
 
-此函数只读取一页；有 nextCursor 时仍可能存在匹配运行。观察新运行重新查第一页。匹配后还须核对 entryId、时间和 status；仅有运行记录不等于成功。草稿可能领先于 activeDocument，不用旧运行证明新草稿生效。
+此函数只读取一页；有 nextCursor 时仍可能存在匹配运行。观察新运行重新查第一页。匹配后还须核对 entryId、时间和 status；仅有运行记录不等于成功。未发布修订可能领先于 activeDocument，不用旧运行证明新修订生效。
 
 ## 解释错误
 

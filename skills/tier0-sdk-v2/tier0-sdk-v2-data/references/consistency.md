@@ -67,6 +67,6 @@ ensure、种子与订阅为共享工作，不随单个请求取消。
 
 ## 首次访问与自愈
 
-每个 client 首次访问声明集合时一次 ensure 全部声明；缺失集合创建并写种子，已有结构只放宽。失败不缓存，后续访问可重试。Preview 下冲突或警告使请求失败并带详情；部署环境记录日志，继续使用已有 ID。ignored 是提示，不等于失败。
+每个 client 首次访问声明集合时一次 ensure 全部声明（含只读声明）；缺失的读写表创建并写种子，已有结构只放宽，只读声明只校验。失败不缓存，后续访问可重试。Preview 下冲突或警告使请求失败并带详情；部署环境记录日志，继续使用已有 ID。`needsConfirmation`、`incompatible`、`unbound` 只让对应 alias 失败，见 [建模](modeling.md#声明数据表)。ignored 是提示，不等于失败。
 
-声明集合被 COLLECTION_NOT_FOUND/COLLECTION_NOT_GRANTED 拒绝时，数据层按限频重新 ensure，只有 ID 确实变化才重试一次原调用。显式 APP_GRANT_REVOKED、OWNER_APP_TRASHED、已有集合 ID 引用不触发补建；分页游标和批量续做也不跨新集合自动重试。历史只读成功不触发自愈。
+声明集合被 COLLECTION_NOT_FOUND/COLLECTION_NOT_GRANTED 拒绝时，数据层按限频重新 ensure，只有 ID 确实变化才重试一次原调用。显式 APP_GRANT_REVOKED、已有集合 ID 引用不触发补建；分页游标和批量续做也不跨新集合自动重试。历史只读成功不触发自愈。

@@ -1,12 +1,12 @@
 /**
- * Lightweight external collection alias resolver over `POST /openapi/v2/uns/app/context`.
+ * Resolver for undeclared `{ alias }` references (the legacy form) over `POST /openapi/v2/uns/app/context`.
  *
  * - Single source of truth: Backend `appDataPolicy.collections[].alias -> collectionId`.
  * - Process-level cache with single-flight deduplication; never calls `appCollectionsEnsure`.
  * - On stale collection errors (`COLLECTION_NOT_GRANTED` / `COLLECTION_NOT_FOUND`), refreshes
  *   at most once per `EXTERNAL_REFRESH_INTERVAL_MS` (30 s) so admin rebinds take effect
  *   without restarting the App process.
- * - Missing / revoked / deleted / owner-trashed bindings deterministically raise
+ * - Missing / revoked / deleted bindings deterministically raise
  *   `DataError({ code: 'EXTERNAL_COLLECTION_UNBOUND', status: 503, details: { alias } })`.
  */
 import type { AppContext } from '../uns-v2/generated.js';
@@ -15,7 +15,11 @@ import type { DataCall } from './call.js';
 import type { CollectionAliasReference } from './define.js';
 import { DataError, externalCollectionUnboundError } from './error.js';
 
-/** At most one stale-ID or explicit external context refresh per client in this window. */
+/**
+ * At most one stale-ID or explicit external context refresh per client in this window.
+ *
+ * @deprecated Only undeclared `{ alias }` references use it; declared tables (`access: 'read' | 'readwrite'`) re-ensure instead.
+ */
 export const EXTERNAL_REFRESH_INTERVAL_MS = REBUILD_INTERVAL_MS;
 
 /** Short cooldown before re-checking an unbound external alias so new bindings activate without restart. */
@@ -25,7 +29,6 @@ export interface ExternalCollectionBinding {
   readonly alias: string;
   readonly collectionId: string;
   readonly permissions: readonly string[];
-  readonly ownerAppId?: string;
 }
 
 export interface ExternalContextSnapshot {
@@ -80,7 +83,6 @@ export function createExternalContext(config: ExternalContextConfig) {
         alias: item.alias,
         collectionId: item.collectionId,
         permissions: Array.isArray(item.permissions) ? item.permissions : [],
-        ...(item.ownerAppId ? { ownerAppId: item.ownerAppId } : {}),
       };
       if (!byAlias.has(key)) byAlias.set(key, binding);
       byId.set(item.collectionId, binding);

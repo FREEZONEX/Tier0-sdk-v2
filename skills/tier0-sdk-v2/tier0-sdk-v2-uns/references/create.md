@@ -1,6 +1,6 @@
 # 新建集合与记录
 
-集合定义与记录内容使用不同接口。App 自有集合通常由 [数据层声明](../../tier0-sdk-v2-data/references/modeling.md) ensure；已有集合直接用真实 ID，不再创建同名集合。
+集合定义与记录内容使用不同接口。App 用到的数据表通常由 [数据层声明](../../tier0-sdk-v2-data/references/modeling.md) ensure；已有的表关联给 App 后按 alias 声明，不再创建同名集合。
 
 ## 工作区集合
 

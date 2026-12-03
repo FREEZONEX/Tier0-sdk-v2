@@ -20,6 +20,12 @@ void request.invoke({ value: 1 }, { idempotencyKey: 'one-intent' }).then(result 
   const accepted: boolean = result.result.accepted;
   return accepted;
 });
+const entry = client.streams.requests.use<{ orderId: string }, { accepted: boolean }>({ stream: 'orders', entry: 'approve' });
+void entry.invoke({ orderId: 'o-1' }).then(result => result.result.accepted);
+// @ts-expect-error A selector names either a code or a stream entry, not both.
+client.streams.requests.use({ code: 'pump.start', stream: 'orders', entry: 'approve' });
+// @ts-expect-error A stream selector needs its entry.
+client.streams.requests.use({ stream: 'orders' });
 const topic = createClient().streams.messages.use<{ text: string }>({ topic: 'chat/room' });
 void topic.publish({ text: 'hello' });
 void topic.subscribe((message: StreamMessage<{ text: string }>) => { message.payload.text.toUpperCase(); })

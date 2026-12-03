@@ -4,7 +4,7 @@
 
 ## 隔离样例
 
-`stream.sampleTest` 使用完整 document、该文档注册的 entryId 和样例 input。它检验映射行为，writePreview 不写线上数据。
+`stream.sampleTest` 使用完整 document、该文档注册的 entryId 和样例 input。它检验映射行为，writePreview 不写真实数据。
 
 ```ts
 import { createClient, type Tier0Client, type CloudStreamDocument, type UnsV2JSONValue } from '@tier0/sdk-v2';

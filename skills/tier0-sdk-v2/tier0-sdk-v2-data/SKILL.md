@@ -1,19 +1,26 @@
 ---
 name: tier0-sdk-v2-data
-description: 使用 @tier0/sdk-v2/data 在 App 服务端声明或引用 Collection，读写业务记录，开发统计报表和数据大屏，处理分页、索引、事务、订阅、Schema 演进和失败恢复。
+description: 使用 @tier0/sdk-v2/data 在 App 服务端声明 App 关联的数据表（读写或只读），读写业务记录，开发统计报表和数据大屏，处理分页、索引、事务、订阅、Schema 演进和失败恢复。
 ---
 
 # App Collection 数据层
 
-Collection 持久化业务记录。App 服务端使用 `@tier0/sdk-v2/data`；需要外部采集时另用 Source 和 Stream。预览和部署共享同一批数据。
+Collection（数据表）持久化业务记录。App 服务端使用 `@tier0/sdk-v2/data`；需要外部采集时另用 Source 和 Stream。
+
+每张数据表有草稿面和发布面：预览只读写草稿数据，已发布的 App 读写发布数据，两边互不影响。用哪一面由平台按 App Key 决定，SDK 不选面，代码里也不要区分。
 
 ## 选择集合入口
 
-- 新建 App 自有集合：`defineCollection({alias,name,directoryPath,schema,...})`，把声明放入 `createDataClient({collections})`。首次访问自动 ensure 全部声明，创建缺失集合、合并兼容扩展；无需手工初始化标记。
-- 引用外部授权集合（推荐）：在 `appDataPolicy` 授权中设置唯一 `alias`，代码通过 `data.collection({alias:'equipment_master',schema})` 按别名动态解析物理 ID（可带本地写入校验 schema），严禁硬编码 `collectionId`；它永不 ensure、不写种子、不改变归属，管理员换绑后免重启生效，未绑定或撤权时抛出 `EXTERNAL_COLLECTION_UNBOUND`（503）。时序采样接口使用 `await data.resolveCollectionId({alias:'telemetry'})` 获取物理 ID。旧式 `{collectionId}` 仅用于兼容存量代码。Builder 关联目标 App 的授权，见 [已有集合授权](../tier0-sdk-v2-uns/references/update.md#已有集合授权给-app)。
+- App 用到的每张数据表都用 `defineCollection({alias,access,name,directoryPath,schema,...})` 声明，全部放进 `createDataClient({collections})`。首次访问自动 ensure 全部声明；无需手工初始化标记。
+  - `access: 'readwrite'`（缺省）：alias 还没关联表时新建一张（同时关联给本 App 读写）；已关联时只做安全加宽。
+  - `access: 'read'`：只读关联已有的表。ensure 只校验声明的字段被表结构满足，永不改表；不能写 `seed`、`indexes`（类型和运行时都拒绝），句柄的写方法在本地抛 `COLLECTION_READ_ONLY`（403），不发请求。只声明代码真正读的字段。
+- 声明不等于授权：App 能用哪张表、读还是读写，由 App 数据策略（`appDataPolicy`）里的关联决定，alias 取关联里的 alias，严禁硬编码 `collectionId`。Builder 关联已有表见 [已有数据表关联给 App](../tier0-sdk-v2-uns/references/update.md#已有集合授权给-app)。时序采样接口用 `await data.resolveCollectionId(devices)` 取当前面的物理 ID。
+- 只读声明还没关联到表（`unbound`）时，对它的调用抛 `COLLECTION_UNBOUND`（503），客户端最多每 30 s 重新检查一次；请用户在 App 设置 → 数据里关联已有表（导入时也可以选新建独立副本）。只读关联可由用户本人打开「预览看发布数据」，此时预览读发布面（仍然只读）。预览在任何授权下都不能写发布数据（`PREVIEW_PUBLISHED_WRITE_DENIED`）。
+- 只有本 App 读写关联的表（独占）自动安全加宽；还有别的 App 读写关联的表（共享）要加宽时，ensure 返回 `needsConfirmation`：预览里对这个 alias 的调用抛 `SCHEMA_CONFIRMATION_REQUIRED`（409，`details` 带受影响 App 和 `requestId`），等用户在 Builder 确认卡片或 UNS 控制台确认后重试；已发布的 App 记日志，按原结构继续服务。其他 alias 不受影响。
+- 旧写法照常可用：没有 `access` 的声明就是读写；未声明的 `{alias}` 引用按 `/uns/app/context` 解析，未关联时抛 `EXTERNAL_COLLECTION_UNBOUND`（判断「未关联」时它和 `COLLECTION_UNBOUND` 都要认）；`{alias}` 与已声明的 alias 相同时直接得到那条声明；`{collectionId}` 只兼容存量代码。新代码一律声明。
 - 管理工作区目录、Schema 或一次性数据修复：使用 [原始 UNS 接口](../tier0-sdk-v2-uns/SKILL.md)。
 
-已知 ID 时直接读写；需要发现集合和有效权限时调用 `client.uns.dataAppContext({})`。`dataState:"uninitialized"` 是新 App 正常空态，不必等到 ready 才开发。明确停用策略或撤权不能当初始化失败自动恢复。
+需要发现关联的表和有效权限时调用 `client.uns.dataAppContext({})`：每项带当前面的 `collectionId`，以及 `logicalId`（表的身份）、`face`、`permissionLevel`、`previewReadsPublished`；暂时用不了的关联列在 `unavailable`。`dataState:"uninitialized"` 是新 App 正常空态，不必等到 ready 才开发。明确停用策略或撤权不能当初始化失败自动恢复。
 
 ## 运行方式
 
@@ -27,7 +34,7 @@ SDK 返回扁平文档 `{_id,...业务字段,_meta}`，原始 UNS 返回 `{id,da
 
 | 任务 | 参考 |
 | --- | --- |
-| 声明/引用集合、Schema、业务目录、唯一键、TTL、种子（查询索引由平台自动建） | [建模](references/modeling.md) |
+| 声明数据表（读写 / 只读）、Schema、业务目录、唯一键、TTL、种子（查询索引由平台自动建） | [建模](references/modeling.md) |
 | 查询与写入、批量、分页、订阅和浏览器转发 | [读写](references/read-write.md) |
 | 统计报表、大屏、首屏查询和分页字节预算 | [统计报表与大屏](references/read-write.md#统计报表与大屏) |
 | 状态流转、revision、跨集合事务、取消与初始化 | [一致性](references/consistency.md) |
