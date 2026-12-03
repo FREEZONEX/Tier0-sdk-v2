@@ -38,7 +38,11 @@ export interface NormalizedIndex {
   expireAfterSeconds?: number;
 }
 
-/** One ensure item, exactly as it is sent to `/uns/app/collections/ensure`. */
+/**
+ * One ensure item, exactly as it is sent to `/uns/app/collections/ensure`.
+ * `access` appears only for read declarations, so a readwrite item stays
+ * byte-identical to what older servers accept.
+ */
 export interface CompiledCollection {
   alias: string;
   name: string;
@@ -46,6 +50,7 @@ export interface CompiledCollection {
   recordSchema: RecordSchema;
   indexes: NormalizedIndex[];
   description?: string;
+  access?: 'read';
 }
 
 export interface SchemaIssue {
@@ -533,6 +538,9 @@ export function compileCollection(definition: CollectionDefinition): CompiledCol
   const recordSchema = toRecordSchema(definition.alias, definition.schema);
   const issues: SchemaIssue[] = [];
   const indexes = normalizeIndexes(definition.alias, definition.indexes, recordSchema, issues);
+  if (definition.access === 'read' && indexes.length > 0) {
+    issues.push({ path: 'indexes', message: 'A read declaration cannot declare indexes (READ_DECLARATION_HAS_INDEXES).' });
+  }
   if (issues.length > 0) throw new CollectionSchemaError(definition.alias, issues);
   const result: CompiledCollection = {
     alias: definition.alias,
@@ -541,6 +549,7 @@ export function compileCollection(definition: CollectionDefinition): CompiledCol
     recordSchema,
     indexes,
     ...(definition.description ? { description: definition.description } : {}),
+    ...(definition.access === 'read' ? { access: 'read' as const } : {}),
   };
   compiled.set(definition, result);
   return result;

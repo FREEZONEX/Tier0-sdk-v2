@@ -23,6 +23,37 @@ export const ACCESS_REASONS = {
   permissionMissing: 'APP_PERMISSION_MISSING',
 } as const;
 
+/**
+ * Draft / published face and shared-table `data.reason` codes. When UNS refuses
+ * with one of these, it becomes the DataError `code` (the top-level UNS code
+ * moves to `details.upstreamCode`), so an App can branch on the actual cause.
+ * ACCESS_REASONS keep the top-level code for compatibility.
+ */
+export const FACE_REASONS = Object.freeze([
+  'PREVIEW_PUBLISHED_WRITE_DENIED',
+  'PREVIEW_PUBLISHED_READ_DENIED',
+  'DEPLOYED_DRAFT_ACCESS_DENIED',
+  'FACE_MISMATCH',
+  'COLLECTION_NOT_PUBLISHED',
+  'DRAFT_FACE_MIRRORED',
+  'PERMISSION_LEVEL_UNSUPPORTED',
+  'DRAFT_FACE_NOT_LINKABLE',
+  'PREVIEW_READS_PUBLISHED_REQUIRES_READ',
+  'PREVIEW_READS_PUBLISHED_REQUIRES_USER',
+  'APP_LINK_LIMIT_EXCEEDED',
+  'NAME_IN_USE',
+  'EXPECTED_REVISION_NOT_ALLOWED',
+  'SCHEMA_REVISION_CHANGED',
+  'SHARED_SCHEMA_CHANGE_REQUIRES_USER',
+  'SCHEMA_CHANGE_REQUEST_CLOSED',
+  'SHARED_DRAFT_CONFIRMATION_REQUIRED',
+  'DRAFT_REVISION_CHANGED',
+  'READ_DECLARATION_HAS_INDEXES',
+  'FLEET_WRITE_CONFIRMATION_REQUIRED',
+] as const);
+const PROMOTED_REASONS: ReadonlySet<string> = new Set(FACE_REASONS);
+const CODE_SHAPE = /^[A-Z][A-Z0-9_]{1,63}$/;
+
 export class DataError extends Error {
   /** HTTP status the App should answer with (see `appStatus`). */
   readonly status: number;
@@ -89,7 +120,7 @@ export class DataError extends Error {
 }
 
 /** Platform states the App's caller cannot fix: they answer 503 whatever UNS answered. */
-const PLATFORM_CODES = new Set(['APP_NOT_READY', 'DEPENDENCY_UNAVAILABLE', 'CREDENTIAL_CHANGED', 'OUTCOME_UNKNOWN', 'TEMPORARILY_UNAVAILABLE', 'INDEX_PREPARING', 'EXTERNAL_COLLECTION_UNBOUND']);
+const PLATFORM_CODES = new Set(['APP_NOT_READY', 'DEPENDENCY_UNAVAILABLE', 'CREDENTIAL_CHANGED', 'OUTCOME_UNKNOWN', 'TEMPORARILY_UNAVAILABLE', 'INDEX_PREPARING', 'EXTERNAL_COLLECTION_UNBOUND', 'COLLECTION_UNBOUND']);
 
 /**
  * Maps an upstream UNS status and code to the status the App answers its own
@@ -127,22 +158,61 @@ const CODE_HINTS: Record<string, string> = {
     "This workspace's data requests are over their concurrency share; the data layer already waited and retried. Batch page reads with data.queryBatch and avoid per-record loops.",
   APP_NOT_READY: 'The platform is still preparing this App (e.g. right after an import); retry shortly.',
   EXTERNAL_COLLECTION_UNBOUND:
-    'No external collection is bound to this alias in the App data policy. Bind an existing collection or clone one in App settings → Data.',
+    'No data table is linked to this alias in the App data policy. Link an existing table in App settings → Data, or declare it with defineCollection.',
+  COLLECTION_UNBOUND:
+    'No data table is linked to this read declaration. Ask the user to link an existing table in App settings → Data (or pick one when importing); the client checks again every 30 s.',
+  PREVIEW_PUBLISHED_WRITE_DENIED:
+    'Preview only writes draft data; published data cannot be written from Preview under any grant. Publish the App to write published data.',
+  PREVIEW_PUBLISHED_READ_DENIED:
+    'Preview reads published data only for a read link with "preview reads published data" turned on by the user in App settings → Data.',
+  DEPLOYED_DRAFT_ACCESS_DENIED: 'The published App only uses published data; draft data belongs to Preview.',
+  COLLECTION_NOT_PUBLISHED: 'This table has no published data yet; publishing the App publishes its structure.',
+  SHARED_SCHEMA_CHANGE_REQUIRES_USER:
+    'Other Apps also link this table; only a user can change its structure, from the UNS console or a confirmation card.',
+  SCHEMA_REVISION_CHANGED: 'The table structure changed since the change was previewed; check it again before confirming.',
+  READ_DECLARATION_HAS_INDEXES: 'A read declaration cannot declare indexes; drop them or declare access: "readwrite".',
   QUERY_TIMEOUT: 'Narrow the query: add a more selective condition, a smaller limit or maxCount. The platform builds query indexes for recurring slow queries; do not declare them.',
   OUTCOME_UNKNOWN: 'The write may have committed; read the record back before writing again.',
 };
 
-/** Deterministic 503 raised when an external `{ alias }` reference is missing, revoked, or unavailable in `/uns/app/context`. */
+/**
+ * Deterministic 503 raised when an undeclared `{ alias }` reference is missing, revoked, or unavailable in
+ * `/uns/app/context`. Read declarations raise COLLECTION_UNBOUND instead; treat both as "not linked".
+ */
 export function externalCollectionUnboundError(alias: string, cause?: unknown): DataError {
   return new DataError({
     message:
-      `External collection "${alias}" is not bound in this App's data policy. ` +
-      `Bind an existing collection or clone one with alias "${alias}" in App settings → Data.`,
+      `No data table is linked to alias "${alias}" in this App's data policy. ` +
+      `Link an existing table with alias "${alias}" in App settings → Data.`,
     status: 503,
     code: 'EXTERNAL_COLLECTION_UNBOUND',
     execution: 'notStarted',
     details: { alias },
     cause,
+  });
+}
+
+/** 503 for a read declaration that no linked table answers yet (ensure status `unbound`). */
+export function collectionUnboundError(alias: string, access: string): DataError {
+  return new DataError({
+    message:
+      `No data table is linked to "${alias}" (declared access: "${access}"). ` +
+      'Ask the user to link an existing table in App settings → Data; the client checks again every 30 s.',
+    status: 503,
+    code: 'COLLECTION_UNBOUND',
+    execution: 'notStarted',
+    details: { alias, access },
+  });
+}
+
+/** Local 403: a read declaration's handle never sends writes, locks or sample writes. */
+export function collectionReadOnlyError(alias: string): DataError {
+  return new DataError({
+    message: `Collection "${alias}" is declared access: "read"; it cannot be written. Nothing was sent.`,
+    status: 403,
+    code: 'COLLECTION_READ_ONLY',
+    execution: 'notStarted',
+    details: { alias },
   });
 }
 
@@ -208,9 +278,22 @@ export function toDataError(error: UnsV2Error, attempts = 1, idempotencyKey?: st
   }
 
   const httpStatus = error.status ?? 0;
-  const data = isObject(error.data) ? error.data : {};
+  const data: Record<string, unknown> = isObject(error.data) ? error.data : {};
   // Only `data.reason` is a code; `error.reason` repeats the message text.
   const reason = typeof data.reason === 'string' ? data.reason : undefined;
+  if (reason && PROMOTED_REASONS.has(reason) && CODE_SHAPE.test(reason)) {
+    // The face / shared-table reason is the actionable code; keep UNS's own code beside it.
+    const hint = CODE_HINTS[reason];
+    return new DataError({
+      ...common,
+      message: `${error.message} (${reason})${hint ? ` ${hint}` : ''}`,
+      status: appStatus(httpStatus, reason),
+      code: reason,
+      reason,
+      upstreamStatus: httpStatus,
+      details: { ...data, upstreamCode: error.code },
+    });
+  }
   const code = error.code;
   const msg = error.message;
   const hint = codeHint(code, data) ?? error.repair;

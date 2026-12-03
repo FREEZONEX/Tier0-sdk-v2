@@ -4,15 +4,15 @@
   "inputs": {
     "contracts/openapi-v2.source.json": {
       "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
-      "sha256": "79b83f41a6e2d806514b5beef83164b51cc63d5f41d5d6941ca3b730a0de3d94"
+      "sha256": "e842eacaa0a8ae9f8ed0d9b4c8687fbc20df6e99e36b126a975d568ce7dca303"
     },
     "contracts/uns-v2/contract.json": {
       "path": "service/unssvr/internal/domain/unsv2/contract_generated.go#ContractJSON",
-      "sha256": "f54ad1e422807afc8040c94458258bfb66479031e4d4aa3196a8e62ceeaeee34"
+      "sha256": "10806bead7814fb1edb3c0665dbe8944144bbabf9132b1f075c4bd2088c68cf1"
     },
     "contracts/uns-v2/manifest.json": {
       "path": "share/unscontract/manifest.json",
-      "sha256": "2f6810ec28d526e68fe7b07de31a5e215a25529d11c6cbb6c576924dea82d5c5"
+      "sha256": "71c81b409e57152c303686351577cb035e3063f976f399d8b3c85e1ffd722d55"
     },
     "contracts/uns-v2/cloud-support.json": {
       "path": "share/unscontract/cloud-support.json",
@@ -596,6 +596,63 @@
           "sourceSHA256": "5adbc028ff96693be77032ba987723e9cfd8f06d5f6bf8ed984820038421d445",
           "baseSHA256": "8a560a53c6da9b2bb613056faeb6ee6376789fd7c0c106f250dcbb8e62f10f37",
           "resultSHA256": "79b83f41a6e2d806514b5beef83164b51cc63d5f41d5d6941ca3b730a0de3d94"
+        }
+      }
+    },
+    {
+      "scope": "app-collection-faces",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "af1c83078ce06e8c08fd2cef2e805cca3c5c7615",
+      "sourceKind": "committed",
+      "schemas": [
+        "AppContext",
+        "AppCollectionContext",
+        "IndexSpec",
+        "IndexState",
+        "CloudAutoIndex",
+        "CloudAutoIndexSpec",
+        "CloudAutoIndexField",
+        "CloudAutoIndexReason",
+        "CloudSlowQueryShape",
+        "CloudSlowQuerySortField",
+        "CloudSlowQueryAdvice",
+        "CloudAppCollectionUnavailable",
+        "CloudDataAppContextReq",
+        "CloudAppCollectionsEnsureReq",
+        "CloudAppCollectionDeclaration",
+        "CloudAppCollectionsEnsureResponse",
+        "CloudAppCollectionEnsureResult",
+        "CloudAppCollectionSchemaNote",
+        "CloudAppCollectionWarning",
+        "CloudAppCollectionChanges",
+        "CloudAppCollectionConfirmation",
+        "CloudAffectedApp",
+        "CloudAffectedTopic",
+        "CloudAffectedStream",
+        "CloudAppCollectionIncompatibility",
+        "CloudAppCollectionsIndexQuota",
+        "CloudAppDataGrant",
+        "CloudAppDataGrantChange",
+        "CloudAppDataPolicyUpdateReq"
+      ],
+      "inputs": {
+        "contracts/uns-v2/contract.json": {
+          "path": "service/unssvr/internal/domain/unsv2/contract_generated.go",
+          "sourceSHA256": "ee4c6249598877c85b83d05c4f4413a9fab081a21bd9210ef6d1e7c096569ad3",
+          "baseSHA256": "f54ad1e422807afc8040c94458258bfb66479031e4d4aa3196a8e62ceeaeee34",
+          "resultSHA256": "10806bead7814fb1edb3c0665dbe8944144bbabf9132b1f075c4bd2088c68cf1"
+        },
+        "contracts/uns-v2/manifest.json": {
+          "path": "share/unscontract/manifest.json",
+          "sourceSHA256": "3b1e293b8e63e5b7711f28c0437097ae45b44cccfa02a466bc4a93e42e898e8a",
+          "baseSHA256": "2f6810ec28d526e68fe7b07de31a5e215a25529d11c6cbb6c576924dea82d5c5",
+          "resultSHA256": "71c81b409e57152c303686351577cb035e3063f976f399d8b3c85e1ffd722d55"
+        },
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "03be1251d57ee184fe3af0a8f56bcc3ad1c94bafd48b2115d95da38f4ee0283c",
+          "baseSHA256": "79b83f41a6e2d806514b5beef83164b51cc63d5f41d5d6941ca3b730a0de3d94",
+          "resultSHA256": "e842eacaa0a8ae9f8ed0d9b4c8687fbc20df6e99e36b126a975d568ce7dca303"
         }
       }
     }

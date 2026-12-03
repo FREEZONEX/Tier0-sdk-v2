@@ -2,7 +2,21 @@
  * First-access bootstrap: one batched `ensure` of every declared collection.
  *
  * - ensure only creates or widens; storage never narrows from here, so old
- *   and new code may cold-start in any order.
+ *   and new code may cold-start in any order. The App key decides the face:
+ *   Preview ensures the draft face, the published App the published face.
+ * - Read declarations (`access: 'read'`) are ensured too but never change a
+ *   table: `verified` resolves the ID, `incompatible` means the linked table
+ *   lacks declared fields, `unbound` means no table is linked yet.
+ * - Per-alias outcomes, other aliases keep working:
+ *   - `needsConfirmation` (another App also links the table): Preview fails
+ *     calls on that alias with SCHEMA_CONFIRMATION_REQUIRED (409) until a user
+ *     confirms; a deployment logs it and serves the stored structure.
+ *   - `incompatible`: Preview fails with COLLECTION_SCHEMA_INCOMPATIBLE (409);
+ *     a deployment logs it and keeps serving.
+ *   - `unbound`: every runtime fails with COLLECTION_UNBOUND (503); a call
+ *     ensures again at most once per REBUILD_INTERVAL_MS.
+ *   The SDK never sends `expectedRevision` or `face`: only the platform
+ *   applies a shared change, after the user confirmed it.
  * - The result is memoized per client, i.e. per server process; a client
  *   built from edited declarations ensures again.
  *   Failures are not memoized: a later call retries (an imported App may
@@ -31,7 +45,7 @@ import { createHash } from 'node:crypto';
 import type { DataCall } from './call.js';
 import { assertNoWriteErrors, MAX_ATOMIC_ITEMS } from './collection.js';
 import type { CollectionDefinition } from './define.js';
-import { ACCESS_REASONS, DataError } from './error.js';
+import { ACCESS_REASONS, collectionUnboundError, DataError } from './error.js';
 import { compileCollection, validateDocument, type CompiledCollection } from './schema.js';
 
 export type DataEnvironment = 'preview' | 'deployed';
@@ -48,14 +62,62 @@ export interface EnsureNote {
   message?: string;
 }
 
+/**
+ * Per-declaration ensure outcome. `created` / `activated` / `widened` / `unchanged` / `verified` resolve the ID;
+ * `needsConfirmation` (another App also links the table and the declaration widens it: a user must confirm),
+ * `incompatible` (the linked table does not satisfy a read declaration) and `unbound` (no table is linked to a read
+ * declaration) are handled per runtime, see `createBootstrap`.
+ */
+export type EnsureStatus =
+  | 'created'
+  | 'activated'
+  | 'widened'
+  | 'unchanged'
+  | 'verified'
+  | 'incompatible'
+  | 'unbound'
+  | 'needsConfirmation';
+
+export interface EnsureAffectedApp {
+  appId: string;
+  appName?: string;
+  permissionLevel?: 'read' | 'readwrite';
+  inTrash?: boolean;
+}
+
+export interface EnsureConfirmation {
+  /** Present when Preview recorded a schema change request a user can confirm. */
+  requestId?: string;
+  revision: number;
+  changeDigest?: string;
+  expiresAt?: number;
+  affectedApps?: EnsureAffectedApp[];
+  affectedTopics?: unknown[];
+  affectedStreams?: unknown[];
+}
+
+export interface EnsureIncompatibility {
+  missingPaths: string[];
+  typeConflicts: { path: string; expected: string; actual: string }[];
+}
+
 export interface EnsureResult {
   alias: string;
+  /** Physical ID of the face this App key resolves to; empty for `unbound`. */
   collectionId: string;
+  /** The table's identity (its published-face ID); empty for `unbound`. Absent from older servers. */
+  logicalId?: string | null;
+  face?: 'draft' | 'published';
+  access?: 'read' | 'readwrite';
+  permissionLevel?: 'read' | 'readwrite' | null;
   revision: number;
-  status: 'created' | 'unchanged' | 'widened';
+  status: EnsureStatus;
   ignored?: EnsureNote[];
   warnings?: EnsureWarning[];
   indexStatus?: unknown[];
+  changes?: Record<string, unknown>;
+  confirmation?: EnsureConfirmation | null;
+  incompatibility?: EnsureIncompatibility | null;
 }
 
 export interface EnsureConflict {
@@ -74,6 +136,11 @@ export interface EnsureState {
   collectionIds: Map<string, string>;
   /** Declarations that conflicted in a deployment (served with their existing ID, if any). */
   conflicts: EnsureConflict[];
+  /**
+   * Lower-cased alias → the error every call on that alias raises: `unbound` everywhere, and in Preview
+   * `needsConfirmation` / `incompatible`. Other aliases keep working.
+   */
+  blocked: Map<string, DataError>;
 }
 
 export interface Logger {
@@ -129,7 +196,8 @@ const CONFLICT_HINTS: Record<string, string> = {
   LIMIT_EXCEEDED: 'the joined schema exceeds a UNS limit (depth, properties, enum values or indexes); split the structure',
   OPEN_OBJECT: 'every object must be closed; declare it with z.object',
   ALIAS_IN_USE: 'the alias belongs to another collection; pick another alias',
-  NAME_IN_USE: 'the business name belongs to another collection in this folder; pick another name and keep the stable alias',
+  NAME_IN_USE:
+    'a data table with this business name already exists in this folder; pick another name and keep the stable alias, or ask the user to link the existing table in App settings → Data',
   INVALID_INDEX: 'fix the index declaration',
   JOIN_UNSUPPORTED:
     'the stored schema holds a node the declaration cannot widen (e.g. enum values outside its range); repair it with schema:replace via the tier0 MCP',
@@ -146,14 +214,88 @@ function describeConflicts(conflicts: EnsureConflict[]): string {
     .join('\n');
 }
 
+function affectedAppsLabel(confirmation: EnsureConfirmation | null | undefined): string {
+  const apps = confirmation?.affectedApps ?? [];
+  return apps.length > 0 ? apps.map((app) => app.appName || app.appId).join(', ') : 'other Apps';
+}
+
+/** Preview: the declaration widens a table other Apps also link; a user has to confirm before it applies. */
+export function schemaConfirmationRequiredError(result: EnsureResult): DataError {
+  const confirmation = result.confirmation ?? undefined;
+  return new DataError({
+    message:
+      `Collection "${result.alias}" is also linked by ${affectedAppsLabel(confirmation)}; widening it needs the user's confirmation, ` +
+      'so nothing was changed. Ask the user to confirm the schema change (Builder confirmation card or UNS console), then retry.',
+    status: 409,
+    code: 'SCHEMA_CONFIRMATION_REQUIRED',
+    execution: 'notStarted',
+    details: {
+      alias: result.alias,
+      ...(confirmation?.requestId ? { requestId: confirmation.requestId } : {}),
+      revision: confirmation?.revision ?? result.revision,
+      changes: result.changes ?? {},
+      affectedApps: confirmation?.affectedApps ?? [],
+    },
+  });
+}
+
+/** Preview: a read declaration whose linked table does not provide the declared fields. */
+export function schemaIncompatibleError(result: EnsureResult): DataError {
+  const incompatibility = result.incompatibility ?? { missingPaths: [], typeConflicts: [] };
+  const parts = [
+    ...(incompatibility.missingPaths ?? []).map((path) => `missing ${path}`),
+    ...(incompatibility.typeConflicts ?? []).map((conflict) => `${conflict.path} is ${conflict.actual}, declared ${conflict.expected}`),
+  ];
+  return new DataError({
+    message:
+      `The table linked to "${result.alias}" does not satisfy its read declaration${parts.length ? ` (${parts.join('; ')})` : ''}. ` +
+      'Declare only fields the table has, or link another table.',
+    status: 409,
+    code: 'COLLECTION_SCHEMA_INCOMPATIBLE',
+    execution: 'notStarted',
+    details: {
+      alias: result.alias,
+      missingPaths: incompatibility.missingPaths ?? [],
+      typeConflicts: incompatibility.typeConflicts ?? [],
+    },
+  });
+}
+
+/** Whether a failed ensure is the whole-request SCHEMA_CONFLICT (also when UNS's reason became the code). */
+function isSchemaConflict(error: DataError): boolean {
+  return error.code === 'SCHEMA_CONFLICT' || error.details.upstreamCode === 'SCHEMA_CONFLICT';
+}
+
+/** Conflicts a SCHEMA_CONFLICT reports; a reason-only answer (e.g. NAME_IN_USE with `alias`) counts as one. */
+function reportedConflicts(error: DataError): EnsureConflict[] {
+  if (Array.isArray(error.details.conflicts)) return error.details.conflicts as EnsureConflict[];
+  const alias = error.details.alias;
+  return typeof alias === 'string' ? [{ alias, reason: error.reason ?? error.code }] : [];
+}
+
 function notePath(alias: string, note: EnsureNote): string {
   return note.path ? `${alias}.${note.path}` : alias;
+}
+
+/** The App's link is read while the declaration says readwrite: writes fail server-side; not a schema problem. */
+export const GRANT_LEVEL_READ = 'GRANT_LEVEL_READ';
+
+/** Copy of a stored per-alias error, so every failed call gets its own stack. */
+function rethrown(error: DataError): DataError {
+  return new DataError({
+    message: error.message,
+    status: error.status,
+    code: error.code,
+    reason: error.reason,
+    execution: error.execution,
+    details: { ...error.details },
+  });
 }
 
 function describeWarnings(results: EnsureResult[]): string {
   return results
     .flatMap((result) =>
-      (result.warnings ?? []).map(
+      (result.warnings ?? []).filter((warning) => warning.code !== GRANT_LEVEL_READ).map(
         (warning) => `  - ${result.alias}${warning.path ? `.${warning.path}` : ''}: ${warning.code}${warning.message ? ` — ${warning.message}` : ''}`,
       ),
     )
@@ -164,6 +306,8 @@ export function createBootstrap(config: BootstrapConfig) {
   const { call, collections, environment, logger } = config;
   let pending: Promise<EnsureState> | null = null;
   let lastRebuild = Number.NEGATIVE_INFINITY;
+  /** When the last ensure answered; an `unbound` alias asks again at most once per REBUILD_INTERVAL_MS. */
+  let ensuredAt = Number.NEGATIVE_INFINITY;
 
   async function requestEnsure(items: CompiledCollection[]) {
     return call<{ appId?: string; results: EnsureResult[] }>('appCollectionsEnsure', { collections: items });
@@ -222,8 +366,8 @@ export function createBootstrap(config: BootstrapConfig) {
         response = await requestEnsure(remaining);
         break;
       } catch (error) {
-        if (!(error instanceof DataError) || error.code !== 'SCHEMA_CONFLICT') throw error;
-        const reported = Array.isArray(error.details.conflicts) ? (error.details.conflicts as EnsureConflict[]) : [];
+        if (!(error instanceof DataError) || !isSchemaConflict(error)) throw error;
+        const reported = reportedConflicts(error);
         const summary = describeConflicts(reported);
         if (environment === 'preview') {
           throw new DataError({
@@ -251,11 +395,35 @@ export function createBootstrap(config: BootstrapConfig) {
 
     const results = response.results ?? [];
     const collectionIds = new Map<string, string>();
+    const blocked = new Map<string, DataError>();
     for (const conflict of conflicts) {
       if (conflict.collectionId) collectionIds.set(conflict.alias.toLowerCase(), conflict.collectionId);
     }
     for (const result of results) {
-      collectionIds.set(result.alias.toLowerCase(), result.collectionId);
+      const key = result.alias.toLowerCase();
+      const id = typeof result.collectionId === 'string' ? result.collectionId : '';
+      if (result.status === 'unbound') {
+        const declared = collections.find((candidate) => candidate.alias.toLowerCase() === key);
+        blocked.set(key, collectionUnboundError(result.alias, result.access ?? declared?.access ?? 'read'));
+        logger.warn(`[data] "${result.alias}" is not linked to a data table yet; calls on it fail with COLLECTION_UNBOUND until the user links one`);
+        continue;
+      }
+      if (result.status === 'needsConfirmation') {
+        if (environment === 'preview') {
+          blocked.set(key, schemaConfirmationRequiredError(result));
+        } else {
+          // Only the publish flow applies a shared change, after the user confirms it; keep serving the stored structure.
+          logger.error(
+            `[data] "${result.alias}" is also linked by ${affectedAppsLabel(result.confirmation)}; its declared widening waits for a user's confirmation. ` +
+              'Serving the stored structure.',
+          );
+        }
+      } else if (result.status === 'incompatible') {
+        const error = schemaIncompatibleError(result);
+        if (environment === 'preview') blocked.set(key, error);
+        else logger.error(`[data] ${error.message} Serving it unchanged.`);
+      }
+      if (id) collectionIds.set(key, id);
       const notes = result.ignored ?? [];
       const annotations = notes.filter((note) => note.reason === 'ANNOTATION_NOT_APPLIED');
       const directories = notes.filter((note) => note.reason === 'DIRECTORY_PATH_NOT_APPLIED');
@@ -283,6 +451,14 @@ export function createBootstrap(config: BootstrapConfig) {
 
     await writeSeeds(results);
 
+    const readLinks = results.filter((result) => (result.warnings ?? []).some((warning) => warning.code === GRANT_LEVEL_READ));
+    if (readLinks.length > 0) {
+      logger.warn(
+        `[data] linked read-only, declared readwrite: ${readLinks.map((result) => result.alias).join(', ')}. ` +
+          'Writes to them are refused; declare access: "read", or ask the user to link them read/write in App settings → Data.',
+      );
+    }
+
     const warnings = describeWarnings(results);
     if (warnings) {
       if (environment === 'preview') {
@@ -301,7 +477,8 @@ export function createBootstrap(config: BootstrapConfig) {
       logger.warn(`[data] ensure warnings:\n${warnings}`);
     }
 
-    return { appId: response.appId, results, collectionIds, conflicts };
+    ensuredAt = Date.now();
+    return { appId: response.appId, results, collectionIds, conflicts, blocked };
   }
 
   /** Ensures every declaration once per client; a failure is forgotten so the next call retries. */
@@ -354,9 +531,24 @@ export function createBootstrap(config: BootstrapConfig) {
     }
   }
 
+  /** Ensures again for an `unbound` alias once the interval passed, joining an ensure already in flight. */
+  async function retryUnbound(before: EnsureState): Promise<EnsureState> {
+    const current = ensure();
+    const latest = await current;
+    if (latest !== before) return latest;
+    if (pending !== current || Date.now() - ensuredAt < REBUILD_INTERVAL_MS) return latest;
+    ensuredAt = Date.now();
+    pending = null;
+    return ensure();
+  }
+
   async function resolve(definition: CollectionDefinition): Promise<string> {
-    const state = await ensure();
-    const id = state.collectionIds.get(definition.alias.toLowerCase());
+    const key = definition.alias.toLowerCase();
+    let state = await ensure();
+    if (state.blocked.get(key)?.code === 'COLLECTION_UNBOUND') state = await retryUnbound(state);
+    const blockedBy = state.blocked.get(key);
+    if (blockedBy) throw rethrown(blockedBy);
+    const id = state.collectionIds.get(key);
     if (!id) {
       throw new DataError({
         message: `Collection "${definition.alias}" is unavailable: ensure did not return it (see the server log).`,

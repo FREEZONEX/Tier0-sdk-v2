@@ -298,7 +298,7 @@ export class HttpClient {
       body = { ...body, channels: [...new Set(channels)] };
     }
     if (path === '/openapi/v2/apps/access-members/list' && record(body) && body.scope === undefined) {
-      // The platform injects TIER0_RUNTIME: a Builder preview lists the draft roles, a deployment the production version.
+      // The platform injects TIER0_RUNTIME: a Builder preview lists the draft roles, a deployment the published version.
       const runtime = getEnvVar('TIER0_RUNTIME');
       const scope = runtime === 'preview' ? 'draft' : runtime === 'deployed' ? 'production' : undefined;
       if (scope) body = { ...body, scope };
