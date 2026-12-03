@@ -1492,6 +1492,32 @@ describe('reads by ID and query batches', () => {
     ], page: { mode: 'offset', page: 3, size: 10 } });
   });
 
+  it('resolves aliases and sort syntax recursively inside a shared-input aggregate page', async () => {
+    const items = [{ count: 1 }];
+    const mock = mockUns({ [ENSURE]: BOTH_UNCHANGED, [BATCH]: ok({ results: {
+      counts: { ok: true, data: { items, pageInfo } },
+    } }) });
+    const data = client(mock), handle = data.collection(orders);
+    const sort = { $sort: { sku: 1 } };
+    const pipeline = [{ $branch: [
+      [{ $project: { _id: 1 } }],
+      [{ $branch: [
+        [{ $lookup: { from: lines, localField: '_id', foreignField: 'orderId', as: 'lines', pipeline: [sort] } }],
+        [{ $unionWith: { from: 'orders' } }],
+      ] }],
+    ] }];
+    const result = await data.queryBatch({ counts: handle.query.aggregatePage<{ count: number }>(pipeline) });
+    expect(result.counts).toEqual({ items, pageInfo });
+    expect(mock.calls(BATCH)[0].body.queries[0].pipeline).toEqual([{ $branch: [
+      [{ $project: { _id: 1 } }],
+      [{ $branch: [
+        [{ $lookup: { collectionId: 'c-lines', localField: '_id', foreignField: 'orderId', as: 'lines', pipeline: [{ $sort: [['sku', 1]] }] } }],
+        [{ $unionWith: { collectionId: 'c-orders' } }],
+      ] }],
+    ] }]);
+    expect(sort).toEqual({ $sort: { sku: 1 } });
+  });
+
   it('reads more than 200 aggregate rows in one explicit batch page', async () => {
     const items = Array.from({ length: 501 }, (_, index) => ({ _id: `group-${index}`, count: index }));
     const mock = mockUns({ [ENSURE]: BOTH_UNCHANGED, [BATCH]: ok({ results: {

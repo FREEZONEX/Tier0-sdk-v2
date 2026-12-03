@@ -90,10 +90,19 @@ export interface CollectionRuntime {
   assertIndexesReady(target: CollectionTarget, collectionId: string): Promise<void>;
 }
 
-/** Recursively extracts `$lookup.from` and `$unionWith.from` targets from an aggregation pipeline. */
+function isBranchPipelines(value: unknown): value is Record<string, unknown>[][] {
+  return Array.isArray(value) && value.every(branch => Array.isArray(branch) && branch.every(
+    stage => stage !== null && typeof stage === 'object' && !Array.isArray(stage),
+  ));
+}
+
+/** Recursively extracts foreign collection targets, including inside `$branch` pipelines. */
 export function extractPipelineTargets(pipeline: readonly Record<string, unknown>[]): (CollectionTarget | string)[] {
   const targets: (CollectionTarget | string)[] = [];
   for (const stage of pipeline) {
+    if (isBranchPipelines(stage.$branch)) {
+      for (const branch of stage.$branch) targets.push(...extractPipelineTargets(branch));
+    }
     for (const operator of ['$lookup', '$unionWith']) {
       const config = stage[operator];
       if (!config || typeof config !== 'object') continue;
@@ -709,13 +718,16 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
 
   /**
    * Runs a pipeline (`$match`, `$sort`, `$group`, `$project`, `$set`,
-   * `$lookup`, `$unionWith`, `$unwind`, `$skip`, `$limit`, `$count`). `$sort` accepts
+   * `$lookup`, `$unionWith`, `$branch`, `$unwind`, `$skip`, `$limit`, `$count`). `$sort` accepts
    * `{ field: 1 | -1 }`; `$lookup` and `$unionWith` take `from` (a declared collection or
    * alias of this App) instead of a collection ID. Rows are whatever the
    * pipeline outputs, not wrapped records.
    * `$unionWith` appends records from its optional nested pipeline, retaining
    * duplicates. Group to deduplicate and sort before global pagination. It
    * requires the matching backend; source permissions and query budgets apply.
+   * `$branch` runs multiple pipelines over the same input once on a matching
+   * backend, then appends their rows in branch order. Foreign reads in each
+   * branch still require the usual grants and indexes.
    *
    * Pipelines of only `$match` / `$sort` page by cursor; any other stage pages
    * by offset (UNS rejects cursors for transformed results). The `$exists`,
@@ -769,6 +781,9 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
       pipeline.map(async (stage) => {
         if ('$sort' in stage && !Array.isArray(stage.$sort)) {
           return { ...stage, $sort: toSortPairs(stage.$sort as Sort) };
+        }
+        if (isBranchPipelines(stage.$branch)) {
+          return { ...stage, $branch: await Promise.all(stage.$branch.map(branch => this.prepareStages(branch))) };
         }
         for (const operator of ['$lookup', '$unionWith']) {
           if (!stage[operator] || typeof stage[operator] !== 'object') continue;

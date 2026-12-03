@@ -9370,7 +9370,36 @@
           "additionalProperties": false,
           "properties": {
             "$literal": {
-              "$ref": "#/components/schemas/UnsV2FilterScalar"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/UnsV2FilterScalar"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 512,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 512,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 512,
+                  "items": {
+                    "type": "boolean"
+                  }
+                }
+              ],
+              "description": "字面值支持标量或非空同类型标量数组。数组作为单个 JSON 参数绑定，元素参与表达式复杂度预算；支持以 $set 写入计算字段后用 $unwind 展开。"
             }
           },
           "required": [
@@ -9796,7 +9825,7 @@
               "minItems": 2,
               "maxItems": 2,
               "items": {
-                "oneOf": [
+                "anyOf": [
                   {
                     "$ref": "#/components/schemas/UnsV2PipelineExpression"
                   },
@@ -9817,7 +9846,7 @@
                   }
                 ]
               },
-              "description": "聚合表达式 $in：[标量表达式, 数组表达式]，返回布尔值。第二参可用 {$literal:[标量]} 单次绑定任意数量值，允许空数组、重复值及混合标量；只在此位置支持字面数组。动态数组须声明标量 Items，运行时非数组或含对象/嵌套数组明确报错。左值 missing/null 统一按 null 比较，空数组返回 false；JSON 数值按精确值比较，不转换字符串或布尔类型。右值 missing/null 明确报错；权限、表达式复杂度与执行期限保持有效。"
+              "description": "聚合表达式 $in：[标量表达式, 数组表达式]，返回布尔值。第二参可用 {$literal:[标量]} 单次绑定任意数量值，允许空数组、重复值及混合标量。动态数组须声明标量 Items，运行时非数组或含对象/嵌套数组明确报错。左值 missing/null 统一按 null 比较，空数组返回 false；JSON 数值按精确值比较，不转换字符串或布尔类型。右值 missing/null 明确报错；权限、表达式复杂度与执行期限保持有效。"
             }
           },
           "required": [
@@ -10374,6 +10403,29 @@
           },
           "required": [
             "$unionWith"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "$branch": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 4,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 32,
+                "items": {
+                  "$ref": "#/components/schemas/UnsV2PipelineStage"
+                }
+              },
+              "description": "对同一输入运行 2 至 4 条非空子管线。输入在同一查询内物化一次，输出按分支声明顺序及各分支内部顺序合并，保留重复项。同名字段须为兼容类型。可嵌套，但不支持在 $lookup 内使用。外部集合读取仍逐一授权，沿用每条子管线 32 阶段、合计 64 阶段、4 层嵌套及现有查询/响应预算。子管线错误使整个聚合项失败。"
+            }
+          },
+          "required": [
+            "$branch"
           ]
         }
       ],
