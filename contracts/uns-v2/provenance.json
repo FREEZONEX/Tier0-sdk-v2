@@ -20,7 +20,7 @@
       "capability": "x-tier0-opcua-server: static available=false; online availability is workspace/registry authoritative"
     }
   },
-  "sourceDerivedContractSHA256": "10806bead7814fb1edb3c0665dbe8944144bbabf9132b1f075c4bd2088c68cf1",
+  "sourceDerivedContractSHA256": "17b44d8bc050b5af16aa07ddced2469adc3426f204ec1fde392f5525ec07a06e",
   "schemaUpdates": [
     {
       "scope": "source-stream-public",
@@ -647,6 +647,66 @@
           "sourceSHA256": "03be1251d57ee184fe3af0a8f56bcc3ad1c94bafd48b2115d95da38f4ee0283c",
           "baseSHA256": "79b83f41a6e2d806514b5beef83164b51cc63d5f41d5d6941ca3b730a0de3d94",
           "resultSHA256": "e842eacaa0a8ae9f8ed0d9b4c8687fbc20df6e99e36b126a975d568ce7dca303"
+        }
+      }
+    },
+    {
+      "scope": "shared-input-pipeline-branch",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "a25536880c5284640e4baf611de1f4dc62cfb76d",
+      "sourceKind": "committed",
+      "schemas": [
+        "UnsV2PipelineStage",
+        "UnsV2PipelineExpression"
+      ],
+      "inputs": {
+        "contracts/uns-v2/contract.json": {
+          "path": "service/unssvr/internal/domain/unsv2/contract_generated.go",
+          "sourceSHA256": "71ee9faa4bcbff4cfb45a982bf5d3d0ea123a5471e074d200a62fc5c30dae228",
+          "baseSHA256": "10806bead7814fb1edb3c0665dbe8944144bbabf9132b1f075c4bd2088c68cf1",
+          "resultSHA256": "652936d91d30b8e5064277bd72301d4aefe02f7648132eb6b75017cd9a3919e9"
+        },
+        "contracts/uns-v2/manifest.json": {
+          "path": "share/unscontract/manifest.json",
+          "sourceSHA256": "7f99677bc6a0f8c6323dc7adc876c8987100f2e6604b508bc9a2ff7913f442ed",
+          "baseSHA256": "71c81b409e57152c303686351577cb035e3063f976f399d8b3c85e1ffd722d55",
+          "resultSHA256": "bcffd475c3e72ed24a5d78e7498fa99227008c761ada0fe62320a2d125534c2c"
+        },
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "68ac3a3e196fe09f7e664b3e42b1ea42119adcf9e3555d8574c48b371de15fa7",
+          "baseSHA256": "e842eacaa0a8ae9f8ed0d9b4c8687fbc20df6e99e36b126a975d568ce7dca303",
+          "resultSHA256": "23c72c6ebe10e2f63fa6a25862234811c345241703a999866d3ea61c80953571"
+        }
+      }
+    },
+    {
+      "scope": "scoped-query-batch",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "487e0848bc99277b4fbfe950317553fe30cf4e1b",
+      "sourceKind": "committed",
+      "schemas": [
+        "UnsV2RecordQueryBatchReq",
+        "CloudRecordBatchScope"
+      ],
+      "inputs": {
+        "contracts/uns-v2/contract.json": {
+          "path": "service/unssvr/internal/domain/unsv2/contract_generated.go",
+          "sourceSHA256": "742f85d3965f65b81ead095528deb7b594f84559290971a3a4c8e2adc384b162",
+          "baseSHA256": "652936d91d30b8e5064277bd72301d4aefe02f7648132eb6b75017cd9a3919e9",
+          "resultSHA256": "17b44d8bc050b5af16aa07ddced2469adc3426f204ec1fde392f5525ec07a06e"
+        },
+        "contracts/uns-v2/manifest.json": {
+          "path": "share/unscontract/manifest.json",
+          "sourceSHA256": "e9f4af3d06d823d4fa88d5f453e5137dae5813db622054026d059ed82975f412",
+          "baseSHA256": "bcffd475c3e72ed24a5d78e7498fa99227008c761ada0fe62320a2d125534c2c",
+          "resultSHA256": "c036a178bac47183eb14b23e0b25ed34c7db337a7fe130762a80784f3b0c2fa2"
+        },
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "9d606636643d7c95874debd2f05ae5af66f7184ccc26f69d41bdcf982cac8455",
+          "baseSHA256": "23c72c6ebe10e2f63fa6a25862234811c345241703a999866d3ea61c80953571",
+          "resultSHA256": "8b07ea3096f7b9cc6ad6e2b0be08f55eefc8f1106cd951734b9f1257c2fd3dce"
         }
       }
     }

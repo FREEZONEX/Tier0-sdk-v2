@@ -257,7 +257,7 @@ describe('external { alias } collection references', () => {
     });
   });
 
-  it('recovers external { alias } targets inside aggregate $lookup.from and $unionWith.from', async () => {
+  it.each(['direct', 'branch'])('recovers external { alias } targets in a %s aggregate pipeline', async (mode) => {
     let extId = 'c-ext-1';
     const { data, sent } = fixture((path, body) => {
       if (path.endsWith('/uns/app/collections/ensure')) {
@@ -267,9 +267,10 @@ describe('external { alias } collection references', () => {
         return appContextPayload([{ alias: 'equipment', collectionId: extId, permissions: ['record:read'] }]);
       }
       if (path.endsWith('/collections/c-orders/records:aggregate')) {
-        const pipeline = body.pipeline as Record<string, Record<string, unknown>>[];
-        const lookupId = pipeline[0]?.$lookup?.collectionId;
-        const unionId = pipeline[1]?.$unionWith?.collectionId;
+        const pipeline = body.pipeline as { $lookup?: { collectionId: string }; $unionWith?: { collectionId: string }; $branch?: unknown }[];
+        const foreignReads = mode === 'branch' ? (pipeline[0].$branch as (typeof pipeline)[]).flat() : pipeline;
+        const lookupId = foreignReads[0]?.$lookup?.collectionId;
+        const unionId = foreignReads[1]?.$unionWith?.collectionId;
         if (lookupId !== extId || unionId !== extId) {
           return staleError('COLLECTION_NOT_GRANTED', String(lookupId));
         }
@@ -278,10 +279,11 @@ describe('external { alias } collection references', () => {
       throw new Error(`Unexpected path: ${path}`);
     });
 
-    const pipeline = [
+    const foreignReads = [
       { $lookup: { from: { alias: 'equipment' }, localField: 'eqId', foreignField: '_id', as: 'eq' } },
       { $unionWith: { from: { alias: 'equipment' } } },
     ];
+    const pipeline = mode === 'branch' ? [{ $branch: foreignReads.map(stage => [stage]) }] : foreignReads;
     expect(await data.collection(owned).aggregate(pipeline).toArray()).toEqual([{ _id: 'o-1', joined: 'c-ext-1' }]);
 
     extId = 'c-ext-2';
