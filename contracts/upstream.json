@@ -640,7 +640,7 @@
     {
       "scope": "shared-input-pipeline-branch",
       "repository": "FREEZONEX/Tier0-Backend",
-      "revision": "94f3a5705a06e0a5cd4ec5f96cc88d477af9d39f",
+      "revision": "a25536880c5284640e4baf611de1f4dc62cfb76d",
       "sourceKind": "committed",
       "schemas": [
         "UnsV2PipelineStage",
@@ -670,7 +670,7 @@
     {
       "scope": "scoped-query-batch",
       "repository": "FREEZONEX/Tier0-Backend",
-      "revision": "1aa6fdfebb123214280102a67f1b47a22bc6af89",
+      "revision": "487e0848bc99277b4fbfe950317553fe30cf4e1b",
       "sourceKind": "committed",
       "schemas": [
         "UnsV2RecordQueryBatchReq",
