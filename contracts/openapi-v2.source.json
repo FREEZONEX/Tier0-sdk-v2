@@ -9370,6 +9370,9 @@
                     "items": {
                       "$ref": "#/components/schemas/CloudRecordBatchQuery"
                     }
+                  },
+                  "scope": {
+                    "$ref": "#/components/schemas/CloudRecordBatchScope"
                   }
                 },
                 "required": [
@@ -38202,6 +38205,39 @@
           "current",
           "limit"
         ]
+      },
+      "CloudRecordBatchScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "idsFrom": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "description": "批内唯一的查询标识，结果按它返回。"
+          },
+          "requireEmpty": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "description": "批内唯一的查询标识，结果按它返回。"
+          },
+          "minIds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "maxIds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "idsFrom",
+          "requireEmpty",
+          "minIds",
+          "maxIds"
+        ],
+        "description": "前两项按顺序读取完整 Record ID 页和探测空结果，后续 aggregate 可在 $match 字段的 $in 里使用单元素列表 [\"$batch.recordIds\"]。ID 来源必须是空筛选且 limit=maxIds 的 find，空探测必须是 limit=1 且仅投影 _id 的 ID 前缀查找。仅当 ID 数在 minIds–maxIds 且探测证明为空时，绑定同一快照中的 ID。"
       }
     }
   },

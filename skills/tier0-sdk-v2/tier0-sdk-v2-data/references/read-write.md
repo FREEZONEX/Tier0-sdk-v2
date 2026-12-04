@@ -150,6 +150,14 @@ export async function dashboard(authorizedSiteIds: string[], from: number, to: n
 
 queryBatch 接受非空的命名查询集合，同一请求共享快照；无需快照一致性时不强制使用。默认单项失败抛 DataError，`{settle:true}` 按项返回 `{ok,value|error}`。普通 find / findCursorPage / findPage 每页仍最多 200 行，aggregatePage 可显式请求更大页；每个子查询仍受 8 MiB 响应预算约束，不再限制子查询数量、整批行数或整批 8 MiB 大小。`$in` 值数和 `get` ID 数没有固定上限，仍须满足类型、非空、请求和超时约束。能力 limits 中对应的数值 0 表示无该维度上限，不能作为分组步长。支持 query.find/findCursorPage/findPage/count/countBy/distinct/aggregate/aggregatePage/get。
 
+配套后端支持时，可以用 `data.queryBatch(queries, { scope, settle: true })` 把同一快照中第一项的完整 ID 页直接用作后续聚合的范围。按顺序提交以下查询：
+
+1. `scope.idsFrom` 指向第一项 `query.find({}, { limit: scope.maxIds })`。查询可以投影展示字段。
+2. `scope.requireEmpty` 指向第二项 `query.find({ _id: { $like: "prefix:%" } }, { limit: 1, projection: { _id: 1 } })`，用于证明指定前缀下没有记录。
+3. 后续各项是聚合查询，其 `$match` 字段用 `{ $in: batchRecordIds }` 引用完整 ID 页。`batchRecordIds` 从 `@tier0/sdk-v2/data` 导入。该引用也可用于 `$lookup`、`$unionWith`、`$branch` 的子管线以及 `$and` 内的字段条件。
+
+`scope.minIds` 与 `scope.maxIds` 须满足 `1 <= minIds <= maxIds <= 200`。服务端先读取两项并验证范围。当两项读取成功、探测确实为空且 ID 页完整并满足范围时，服务端才执行依赖查询。条件不满足时依赖项返回 `CONDITION_FAILED`。App 先检查两项本身的错误，再按自身业务处理条件未满足的情况。启用前核对已部署后端支持。
+
 语句超时或任一子查询超过其响应字节预算时整批失败，`settle:true` 也不会返回部分结果。独立 `collection.get([])` 保持本地空结果、不发请求；批内 `query.get([])` 仍拒绝空 ID 数组。旧后端仍可能拒绝超过旧数量上限的请求，SDK 不自动切块回退，需要配套后端更新。
 
 ## 查询批次与响应字节预算

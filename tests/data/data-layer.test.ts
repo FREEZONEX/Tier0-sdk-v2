@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { REBUILD_INTERVAL_MS, type EnsureResult } from '../../src/data/bootstrap.js';
 import {
+  batchRecordIds,
   compileCollection,
   createDataClient,
   DataError,
@@ -1423,6 +1424,81 @@ describe('reads by ID and query batches', () => {
     expect(settled.good).toEqual({ ok: true, value: { count: 1, capped: false } });
     expect(settled.bad.ok).toBe(false);
     if (!settled.bad.ok) expect(settled.bad.error).toBeInstanceOf(DataError);
+  });
+
+  it('sends an opted-in scope and a nested ID marker without expanding the pipeline', async () => {
+    const found = { ok: true, data: { items: [doc('o-2', { code: 'B' })], pageInfo } };
+    const empty = { ok: true, data: { items: [], pageInfo } };
+    const counted = { ok: true, data: { items: [{ n: 1 }], pageInfo } };
+    const skipped = { ok: false, error: {
+      code: 'CONDITION_FAILED', reason: 'The catalog probe did not prove the absence of matching records',
+      path: 'scope', queryId: 'totals', details: [], execution: 'notStarted', retry: { safe: false },
+    } };
+    const mock = mockUns({
+      [ENSURE]: BOTH_UNCHANGED,
+      [BATCH]: [
+        ok({ results: { live: found, catalog: empty, totals: counted } }),
+        ok({ results: { live: found, catalog: empty, totals: skipped } }),
+      ],
+    });
+    const data = client(mock), handle = data.collection(orders);
+    const match = { $match: { $and: [{ orderId: { $in: batchRecordIds } }, { sku: 'S' }] } };
+    const queries = {
+      live: handle.query.find({}, { limit: 200 }),
+      catalog: handle.query.find({ _id: { $like: 'snapshot:%' } }, { limit: 1, projection: { _id: 1 } }),
+      totals: handle.query.aggregatePage<{ n: number }>([
+        { $lookup: { from: lines, localField: '_id', foreignField: 'orderId', as: 'lines', pipeline: [match] } },
+        { $group: { _id: null, n: { $sum: 1 } } },
+      ]),
+    };
+    const scope = { idsFrom: 'live', requireEmpty: 'catalog', minIds: 1, maxIds: 200 } as const;
+    const result = await data.queryBatch(queries, { scope });
+    expect(result.totals.items[0].n).toBe(1);
+    expect(mock.calls(BATCH)[0].body).toMatchObject({
+      scope,
+      queries: [
+        { id: 'live', op: 'find', limit: 200 },
+        { id: 'catalog', op: 'find', limit: 1, projection: { _id: 1 }, filter: { _id: { $like: 'snapshot:%' } } },
+        { id: 'totals', op: 'aggregate', pipeline: [
+          { $lookup: { collectionId: 'c-lines', pipeline: [{ $match: { $and: [
+            { orderId: { $in: ['$batch.recordIds'] } }, { sku: 'S' },
+          ] } }] } },
+          { $group: { _id: null, n: { $sum: 1 } } },
+        ] },
+      ],
+    });
+
+    const settled = await data.queryBatch(queries, { scope, settle: true });
+    expect(settled.live).toMatchObject({ ok: true, value: { items: [{ _id: 'o-2' }] } });
+    expect(settled.totals).toMatchObject({
+      ok: false, error: { code: 'CONDITION_FAILED', execution: 'notStarted', cause: { path: 'scope' } },
+    });
+    expect(mock.calls(BATCH)).toHaveLength(2);
+  });
+
+  it('returns an unsupported-scope fault without replaying as an ordinary batch', async () => {
+    const mock = mockUns({
+      [ENSURE]: BOTH_UNCHANGED,
+      [BATCH]: {
+        status: 422,
+        body: { code: 422, msg: 'json: unknown field "scope"', requestId: 'req-before-scope', data: null,
+          error: { code: 'INVALID_REQUEST', reason: 'Request contains an unknown field or a value of the wrong type',
+            path: '/scope', details: [], execution: 'rolledBack', retry: { safe: false } } },
+      },
+    });
+    const data = client(mock), handle = data.collection(orders);
+    const queries = {
+      live: handle.query.find({}, { limit: 200 }),
+      catalog: handle.query.find({ _id: { $like: 'snapshot:%' } }, { limit: 1, projection: { _id: 1 } }),
+      totals: handle.query.aggregate([{ $match: { _id: { $in: batchRecordIds } } }]),
+    };
+    await expect(data.queryBatch(queries, {
+      scope: { idsFrom: 'live', requireEmpty: 'catalog', minIds: 1, maxIds: 200 }, settle: true,
+    })).rejects.toMatchObject({
+      code: 'INVALID_REQUEST', upstreamStatus: 422, execution: 'rolledBack',
+      cause: { operation: 'recordQueryBatch', path: '/scope', message: 'json: unknown field "scope"' },
+    });
+    expect(mock.calls(BATCH)).toHaveLength(1);
   });
 
   it('includes the opaque cursor in a batched keyset page alongside other reads', async () => {

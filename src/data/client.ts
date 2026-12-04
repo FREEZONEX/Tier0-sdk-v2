@@ -32,7 +32,7 @@ import { collectionReadOnlyError, DataError, externalCollectionUnboundError, toD
 import { createStepDataValidator, validateUpdate } from './schema.js';
 import { toSortPairs, type Filter, type Sort } from './sort.js';
 import { assertIndexesReady } from './index-readiness.js';
-import type { AppContext } from '../uns-v2/generated.js';
+import type { AppContext, CloudRecordBatchScope } from '../uns-v2/generated.js';
 
 export type TransactAction =
   | 'record.create'
@@ -114,6 +114,19 @@ export type SettledBatchResults<Q extends BatchQueries> = {
   [K in keyof Q]: Q[K] extends BatchQuery<infer R> ? { ok: true; value: R } | { ok: false; error: DataError } : never;
 };
 
+/** Bind a complete ID page and an empty probe before running the dependent aggregates. */
+export type QueryBatchScope<Name extends string = string> = Omit<CloudRecordBatchScope, 'idsFrom' | 'requireEmpty'> & {
+  idsFrom: Name;
+  requireEmpty: Name;
+};
+
+type ScopedBatchOptions<Q extends BatchQueries> = {
+  scope?: QueryBatchScope<Extract<keyof Q, string>>;
+};
+
+/** Singleton `$in` operand for dependent `$match` fields in a scoped query batch. */
+export const batchRecordIds = Object.freeze(['$batch.recordIds'] as const);
+
 /** Transaction actions a read declaration refuses locally (`COLLECTION_READ_ONLY`). */
 const WRITE_ACTIONS: ReadonlySet<TransactAction> = new Set(['record.create', 'record.update', 'record.modify', 'record.replace', 'record.delete']);
 
@@ -181,8 +194,8 @@ export interface DataClient {
    * timeouts and a query exceeding its response budget fail the whole call,
    * including when settle is true.
    */
-  queryBatch<Q extends BatchQueries>(queries: Q): Promise<BatchResults<Q>>;
-  queryBatch<Q extends BatchQueries>(queries: Q, options: { settle: true }): Promise<SettledBatchResults<Q>>;
+  queryBatch<Q extends BatchQueries>(queries: Q, options?: ScopedBatchOptions<Q> & { settle?: false }): Promise<BatchResults<Q>>;
+  queryBatch<Q extends BatchQueries>(queries: Q, options: ScopedBatchOptions<Q> & { settle: true }): Promise<SettledBatchResults<Q>>;
   /** Ensures every declaration now (normally lazy on first access). */
   ensure(): Promise<EnsureState>;
   /**
@@ -440,7 +453,10 @@ export function createDataClient(config: DataClientConfig): DataClient {
     );
   }
 
-  async function queryBatch<Q extends BatchQueries>(queries: Q, options: { settle?: boolean } = {}) {
+  async function queryBatch<Q extends BatchQueries>(
+    queries: Q,
+    { scope, settle }: ScopedBatchOptions<Q> & { settle?: boolean } = {},
+  ) {
     const names = Object.keys(queries);
     if (names.length < 1) {
       throw new TypeError('data.queryBatch requires at least one query.');
@@ -458,15 +474,16 @@ export function createDataClient(config: DataClientConfig): DataClient {
         collectionId: await runtime.resolve(queries[name].collection),
         ...(await queries[name].prepare()),
       })));
+      const body = { queries: items, ...(scope === undefined ? {} : { scope }) };
       return call<{ results: Record<string, { ok: true; data: unknown } | { ok: false; error: unknown }> }>(
-        'recordQueryBatch', { queries: items }, { signal: currentSignal() });
+        'recordQueryBatch', body, { signal: currentSignal() });
     }, { collections, retry: !names.some((name) => queries[name].continuesCursor) });
     const settled = Object.fromEntries(names.map((name) => {
       const result = results[name];
       if (result?.ok === true) return [name, { ok: true, value: queries[name].parse(result.data) }];
       return [name, { ok: false, error: itemError(name, result?.error) }];
     })) as Record<string, { ok: true; value: unknown } | { ok: false; error: DataError }>;
-    if (options.settle) return settled;
+    if (settle) return settled;
     const failed = names.find((name) => !settled[name].ok);
     if (failed !== undefined) throw (settled[failed] as { error: DataError }).error;
     return Object.fromEntries(names.map((name) => [name, (settled[name] as { value: unknown }).value]));
