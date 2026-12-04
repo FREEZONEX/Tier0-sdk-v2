@@ -4,6 +4,13 @@
 
 - Support explicit Feishu (`feishu`), DingTalk (`dingtalk`) and WeCom (`wecom`) channels on China sites. SDK defaults are unchanged: omitting `channels` selects Web and Mobile; `[]` is inbox only. The notification Skill now distinguishes per-channel acceptance from delivery.
 
+## 0.23.0 (2026-12-04)
+
+- Add `collection.findCursorPage` and `collection.query.findCursorPage` for a single keyset page. Keep the filter and sort fixed across pages and pass back the opaque `nextCursor`. Existing find cursors and offset aggregate pages remain available.
+- Support `$branch` in Record aggregations. The SDK resolves linked collection references inside each branch. A supporting Backend can run these pipelines over shared input in the same query.
+- Add optional `scope` to `data.queryBatch` and `data.queryBatchSettled`. Dependent aggregates can use `batchRecordIds` after the Backend checks a complete authorized ID page and an empty probe in the same snapshot. These options require a Backend that supports scoped batches. Unscoped calls keep their existing behavior.
+- Document index-aware joins, stable ordering, null handling, and how to compare the SDK request with an equivalent direct SQL query.
+
 ## 0.22.0 (2026-11-29)
 
 - Data tables have a draft face and a published face. Preview reads and writes draft data, the published App published data; the App key selects the face, the SDK never chooses one and never sends `face` or `expectedRevision`. Requires the Backend release with table faces (contract `collection-faces/1`, Backend af1c83078 or later); older servers do not accept read declarations.
