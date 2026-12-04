@@ -47,7 +47,7 @@ it('preserves the reviewed business-name Namespace contract with explicit App co
     visit(schemas[name]);
   }
   expect(Object.keys(operations)).toHaveLength(53);
-  expect(Object.keys(schemas)).toHaveLength(213);
+  expect(Object.keys(schemas)).toHaveLength(214);
   // Verify the approved context and neutral view deltas before comparing all
   // other operations and reachable schemas to the reviewed business-name digest.
   const appContext = schemas.AppContext as {
@@ -178,5 +178,12 @@ it('preserves the reviewed business-name Namespace contract with explicit App co
   expect((schemas.AppCollectionContext as Props).properties.face.enum).toEqual(['draft', 'published']);
   expect((schemas.CloudAppDataGrant as Props).properties.permissionLevel.enum).toEqual(['read', 'readwrite']);
   expect((schemas.CloudAppDataGrant as Props).properties).not.toHaveProperty('devWritable');
-  expect(digest).toBe('1e81afe6726b40eb64a0e8fa212fb145047261eeb89554d0a56b4ca9534b6913');
+  // The branch and scoped-batch overlays replace only the two pipeline schemas
+  // and the Record batch request, plus its new optional scope schema.
+  const scope = schemas.CloudRecordBatchScope as { required: string[]; properties: Record<string, unknown> };
+  expect(scope.required).toEqual(['idsFrom', 'requireEmpty', 'minIds', 'maxIds']);
+  for (const bound of ['minIds', 'maxIds']) {
+    expect(scope.properties[bound]).toEqual({ type: 'integer', minimum: 1, maximum: 200 });
+  }
+  expect(digest).toBe('1107e186a91c8be0d92eb3995e17df89dd6d88bda1c0576c58903c34d195f5e7');
 });
