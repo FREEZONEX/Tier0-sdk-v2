@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { REBUILD_INTERVAL_MS, type EnsureResult } from '../../src/data/bootstrap.js';
 import {
+  batchRecordIds,
   compileCollection,
   createDataClient,
   DataError,
@@ -818,6 +819,21 @@ describe('stale collection recovery', () => {
     expect(mock.calls(ENSURE)).toHaveLength(2);
     expect(mock.calls('/uns/collections/c-orders-2/records:find')).toHaveLength(0);
   });
+
+  it('refreshes a stale collection ID without replaying a batched cursor', async () => {
+    const path = '/uns/records:queryBatch';
+    const mock = mockUns({
+      [ENSURE]: [BOTH_UNCHANGED, RECREATED],
+      [path]: NOT_GRANTED,
+      '/uns/collections/c-orders-2/records:bulkWrite': ok({ insertedCount: 2 }),
+    });
+    const data = client(mock);
+    const handle = data.collection(orders);
+    const page = handle.query.findCursorPage({}, { cursor: 'old-collection-token' });
+    expect((await failed(data.queryBatch({ page }))).status).toBe(403);
+    expect(mock.calls(ENSURE)).toHaveLength(2);
+    expect(mock.calls(path)).toHaveLength(1);
+  });
 });
 
 describe('collection operations', () => {
@@ -837,6 +853,31 @@ describe('collection operations', () => {
     const [first, second] = mock.calls('/uns/collections/c-orders/records:find');
     expect(first.body).toEqual({ collectionId: 'c-orders', filter: { status: 'OPEN' }, sort: [['code', -1]], limit: 3 });
     expect(second.body).toEqual({ collectionId: 'c-orders', filter: { status: 'OPEN' }, sort: [['code', -1]], limit: 3, cursor: 'n1' });
+  });
+
+  it('returns one keyset page and sends the continuation token only when requested', async () => {
+    const path = '/uns/collections/c-orders/records:find';
+    const mock = mockUns({ [ENSURE]: BOTH_UNCHANGED, [path]: [
+      ok({ items: [record('o-1', { code: 'A' })], pageInfo: { hasMore: true, nextCursor: 'after-a' } }),
+      ok({ items: [record('o-2', { code: 'A' })], pageInfo: { hasMore: false, nextCursor: null } }),
+    ] });
+    const handle = client(mock).collection(orders);
+    const filter = { status: 'OPEN' };
+    const options = { sort: { code: 1, _id: 1 }, projection: { code: 1 }, pageSize: 1 } as const;
+
+    const first = await handle.findCursorPage(filter, options);
+    expect(first).toEqual({
+      items: [{ _id: 'o-1', code: 'A', _meta: { revision: 2, createdAt: 1, updatedAt: 5 } }],
+      pageInfo: { hasMore: true, nextCursor: 'after-a' },
+    });
+    expect(mock.calls(path)).toHaveLength(1);
+    const second = await handle.findCursorPage(filter, { ...options, cursor: first.pageInfo.nextCursor });
+    expect(second.items.map(item => item._id)).toEqual(['o-2']);
+    expect(second.pageInfo).toEqual({ hasMore: false, nextCursor: null });
+    expect(mock.calls(path).map(call => call.body)).toEqual([
+      { collectionId: 'c-orders', filter, sort: [['code', 1], ['_id', 1]], projection: { code: 1 }, limit: 1 },
+      { collectionId: 'c-orders', filter, sort: [['code', 1], ['_id', 1]], projection: { code: 1 }, limit: 1, cursor: 'after-a' },
+    ]);
   });
 
   it('stops at the limit and returns findOne as null when empty', async () => {
@@ -1385,6 +1426,103 @@ describe('reads by ID and query batches', () => {
     if (!settled.bad.ok) expect(settled.bad.error).toBeInstanceOf(DataError);
   });
 
+  it('sends an opted-in scope and a nested ID marker without expanding the pipeline', async () => {
+    const found = { ok: true, data: { items: [doc('o-2', { code: 'B' })], pageInfo } };
+    const empty = { ok: true, data: { items: [], pageInfo } };
+    const counted = { ok: true, data: { items: [{ n: 1 }], pageInfo } };
+    const skipped = { ok: false, error: {
+      code: 'CONDITION_FAILED', reason: 'The catalog probe did not prove the absence of matching records',
+      path: 'scope', queryId: 'totals', details: [], execution: 'notStarted', retry: { safe: false },
+    } };
+    const mock = mockUns({
+      [ENSURE]: BOTH_UNCHANGED,
+      [BATCH]: [
+        ok({ results: { live: found, catalog: empty, totals: counted } }),
+        ok({ results: { live: found, catalog: empty, totals: skipped } }),
+      ],
+    });
+    const data = client(mock), handle = data.collection(orders);
+    const match = { $match: { $and: [{ orderId: { $in: batchRecordIds } }, { sku: 'S' }] } };
+    const queries = {
+      live: handle.query.find({}, { limit: 200 }),
+      catalog: handle.query.find({ _id: { $like: 'snapshot:%' } }, { limit: 1, projection: { _id: 1 } }),
+      totals: handle.query.aggregatePage<{ n: number }>([
+        { $lookup: { from: lines, localField: '_id', foreignField: 'orderId', as: 'lines', pipeline: [match] } },
+        { $group: { _id: null, n: { $sum: 1 } } },
+      ]),
+    };
+    const scope = { idsFrom: 'live', requireEmpty: 'catalog', minIds: 1, maxIds: 200 } as const;
+    const result = await data.queryBatch(queries, { scope });
+    expect(result.totals.items[0].n).toBe(1);
+    expect(mock.calls(BATCH)[0].body).toMatchObject({
+      scope,
+      queries: [
+        { id: 'live', op: 'find', limit: 200 },
+        { id: 'catalog', op: 'find', limit: 1, projection: { _id: 1 }, filter: { _id: { $like: 'snapshot:%' } } },
+        { id: 'totals', op: 'aggregate', pipeline: [
+          { $lookup: { collectionId: 'c-lines', pipeline: [{ $match: { $and: [
+            { orderId: { $in: ['$batch.recordIds'] } }, { sku: 'S' },
+          ] } }] } },
+          { $group: { _id: null, n: { $sum: 1 } } },
+        ] },
+      ],
+    });
+
+    const settled = await data.queryBatch(queries, { scope, settle: true });
+    expect(settled.live).toMatchObject({ ok: true, value: { items: [{ _id: 'o-2' }] } });
+    expect(settled.totals).toMatchObject({
+      ok: false, error: { code: 'CONDITION_FAILED', execution: 'notStarted', cause: { path: 'scope' } },
+    });
+    expect(mock.calls(BATCH)).toHaveLength(2);
+  });
+
+  it('returns an unsupported-scope fault without replaying as an ordinary batch', async () => {
+    const mock = mockUns({
+      [ENSURE]: BOTH_UNCHANGED,
+      [BATCH]: {
+        status: 422,
+        body: { code: 422, msg: 'json: unknown field "scope"', requestId: 'req-before-scope', data: null,
+          error: { code: 'INVALID_REQUEST', reason: 'Request contains an unknown field or a value of the wrong type',
+            path: '/scope', details: [], execution: 'rolledBack', retry: { safe: false } } },
+      },
+    });
+    const data = client(mock), handle = data.collection(orders);
+    const queries = {
+      live: handle.query.find({}, { limit: 200 }),
+      catalog: handle.query.find({ _id: { $like: 'snapshot:%' } }, { limit: 1, projection: { _id: 1 } }),
+      totals: handle.query.aggregate([{ $match: { _id: { $in: batchRecordIds } } }]),
+    };
+    await expect(data.queryBatch(queries, {
+      scope: { idsFrom: 'live', requireEmpty: 'catalog', minIds: 1, maxIds: 200 }, settle: true,
+    })).rejects.toMatchObject({
+      code: 'INVALID_REQUEST', upstreamStatus: 422, execution: 'rolledBack',
+      cause: { operation: 'recordQueryBatch', path: '/scope', message: 'json: unknown field "scope"' },
+    });
+    expect(mock.calls(BATCH)).toHaveLength(1);
+  });
+
+  it('includes the opaque cursor in a batched keyset page alongside other reads', async () => {
+    const mock = mockUns({
+      [ENSURE]: BOTH_UNCHANGED,
+      [BATCH]: ok({ results: {
+        page: { ok: true, data: { items: [doc('o-2', { code: 'B' })], pageInfo: { ...pageInfo, mode: 'cursor', hasMore: true, nextCursor: 'after-b' } } },
+        count: { ok: true, data: { count: 4, capped: false } },
+      } }),
+    });
+    const data = client(mock);
+    const handle = data.collection(orders);
+    const result = await data.queryBatch({
+      page: handle.query.findCursorPage({}, { sort: { code: 1 }, projection: { code: 1 }, pageSize: 1, cursor: 'after-a' }),
+      count: handle.query.count(),
+    });
+    expect(result.page).toMatchObject({ items: [{ _id: 'o-2', code: 'B' }], pageInfo: { hasMore: true, nextCursor: 'after-b' } });
+    expect(result.count).toEqual({ count: 4, capped: false });
+    expect(mock.calls(BATCH).map(call => call.body)).toEqual([{ queries: [
+      { id: 'page', collectionId: 'c-orders', op: 'find', sort: [['code', 1]], projection: { code: 1 }, limit: 1, cursor: 'after-a' },
+      { id: 'count', collectionId: 'c-orders', op: 'count' },
+    ] }]);
+  });
+
   it('returns aggregate continuation metadata and only reads the explicitly requested page', async () => {
     const rows = Array.from({ length: 201 }, (_, index) => ({ _id: `group-${index}`, count: index + 1 }));
     const mock = mockUns({
@@ -1428,6 +1566,32 @@ describe('reads by ID and query batches', () => {
     expect(paged).toMatchObject({ pipeline: [
       { $lookup: { collectionId: 'c-lines', localField: '_id', foreignField: 'orderId', as: 'lines' } }, { $sort: [['_id', 1]] },
     ], page: { mode: 'offset', page: 3, size: 10 } });
+  });
+
+  it('resolves aliases and sort syntax recursively inside a shared-input aggregate page', async () => {
+    const items = [{ count: 1 }];
+    const mock = mockUns({ [ENSURE]: BOTH_UNCHANGED, [BATCH]: ok({ results: {
+      counts: { ok: true, data: { items, pageInfo } },
+    } }) });
+    const data = client(mock), handle = data.collection(orders);
+    const sort = { $sort: { sku: 1 } };
+    const pipeline = [{ $branch: [
+      [{ $project: { _id: 1 } }],
+      [{ $branch: [
+        [{ $lookup: { from: lines, localField: '_id', foreignField: 'orderId', as: 'lines', pipeline: [sort] } }],
+        [{ $unionWith: { from: 'orders' } }],
+      ] }],
+    ] }];
+    const result = await data.queryBatch({ counts: handle.query.aggregatePage<{ count: number }>(pipeline) });
+    expect(result.counts).toEqual({ items, pageInfo });
+    expect(mock.calls(BATCH)[0].body.queries[0].pipeline).toEqual([{ $branch: [
+      [{ $project: { _id: 1 } }],
+      [{ $branch: [
+        [{ $lookup: { collectionId: 'c-lines', localField: '_id', foreignField: 'orderId', as: 'lines', pipeline: [{ $sort: [['sku', 1]] }] } }],
+        [{ $unionWith: { collectionId: 'c-orders' } }],
+      ] }],
+    ] }]);
+    expect(sort).toEqual({ $sort: { sku: 1 } });
   });
 
   it('reads more than 200 aggregate rows in one explicit batch page', async () => {
