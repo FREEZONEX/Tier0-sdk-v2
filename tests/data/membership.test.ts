@@ -44,16 +44,19 @@ describe('aggregation membership expression', () => {
     expect(calls).toBe(1);
   });
 
-  it('publishes only the second-operand literal-array extension across all contracts', () => {
+  it('preserves membership operands alongside bounded general array literals', () => {
     for (const path of ['contracts/uns-v2/contract.json', 'contracts/uns-v2/manifest.json', 'contracts/openapi-v2.source.json']) {
       const input = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'));
       const schemas = input.schemas ?? input.components.schemas;
       const choices = schemas.UnsV2PipelineExpression.oneOf;
       const membership = choices.find((item: any) => item.properties?.$in).properties.$in;
       expect(membership).toMatchObject({ type: 'array', minItems: 2, maxItems: 2 });
-      const literal = membership.items.oneOf.find((item: any) => item.properties?.$literal).properties.$literal;
+      const literal = membership.items.anyOf.find((item: any) => item.properties?.$literal).properties.$literal;
       expect(literal).toEqual({ type: 'array', items: { $ref: '#/components/schemas/UnsV2FilterScalar' } });
-      expect(choices.find((item: any) => item.properties?.$literal).properties.$literal).toEqual({ $ref: '#/components/schemas/UnsV2FilterScalar' });
+      expect(choices.find((item: any) => item.properties?.$literal).properties.$literal.oneOf).toEqual([
+        { $ref: '#/components/schemas/UnsV2FilterScalar' },
+        ...['string', 'number', 'boolean'].map(type => ({ type: 'array', minItems: 1, maxItems: 512, items: { type } })),
+      ]);
     }
   });
 });

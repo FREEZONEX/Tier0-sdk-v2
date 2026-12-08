@@ -90,10 +90,19 @@ export interface CollectionRuntime {
   assertIndexesReady(target: CollectionTarget, collectionId: string): Promise<void>;
 }
 
-/** Recursively extracts `$lookup.from` and `$unionWith.from` targets from an aggregation pipeline. */
+function isBranchPipelines(value: unknown): value is Record<string, unknown>[][] {
+  return Array.isArray(value) && value.every(branch => Array.isArray(branch) && branch.every(
+    stage => stage !== null && typeof stage === 'object' && !Array.isArray(stage),
+  ));
+}
+
+/** Recursively extracts foreign collection targets, including inside `$branch` pipelines. */
 export function extractPipelineTargets(pipeline: readonly Record<string, unknown>[]): (CollectionTarget | string)[] {
   const targets: (CollectionTarget | string)[] = [];
   for (const stage of pipeline) {
+    if (isBranchPipelines(stage.$branch)) {
+      for (const branch of stage.$branch) targets.push(...extractPipelineTargets(branch));
+    }
     for (const operator of ['$lookup', '$unionWith']) {
       const config = stage[operator];
       if (!config || typeof config !== 'object') continue;
@@ -228,6 +237,15 @@ export interface FindOptions {
   projection?: Projection;
 }
 
+export interface FindCursorPageOptions<P extends Projection | undefined = Projection | undefined> {
+  sort?: Sort;
+  projection?: P;
+  /** The previous page's opaque token. Omit it or pass null to start. */
+  cursor?: string | null;
+  /** 1–200, defaults to 20. */
+  pageSize?: number;
+}
+
 export interface FindPageOptions {
   sort?: Sort;
   /** 1-based page number. */
@@ -278,6 +296,21 @@ export interface FoundPage<T> {
   pageSize: number;
 }
 
+export interface FoundCursorPage<T> {
+  items: WithMeta<T>[];
+  pageInfo: {
+    hasMore: boolean;
+    nextCursor: string | null;
+  };
+}
+
+type CursorPageDocument<T, P> = P extends undefined ? T : DeepPartial<T>;
+
+interface RecordFindResult {
+  items: UnsRecord[];
+  pageInfo: PageInfo;
+}
+
 export interface ValueCount {
   value: unknown;
   count: number;
@@ -293,6 +326,8 @@ export interface BatchQuery<R> {
   readonly collection: CollectionTarget;
   /** Additional collection targets referenced inside an aggregate pipeline (`$lookup.from`, `$unionWith.from`). */
   readonly references?: readonly (CollectionTarget | string)[];
+  /** A continuation token must not be replayed after a collection ID changes. */
+  readonly continuesCursor?: boolean;
   /** The batch item without `id` and `collectionId`; resolves `$lookup` targets. */
   prepare(): Promise<Record<string, unknown>>;
   /** The item's result as the builder's caller sees it. */
@@ -303,6 +338,9 @@ export interface CollectionQueries<T> {
   /** First page (≤200, default 20); `maxCount` adds the capped total of all matches. */
   find(filter?: Filter, options?: { sort?: Sort; limit?: number; projection?: Projection; maxCount?: number }):
     BatchQuery<{ items: WithMeta<T>[]; hasMore: boolean; total?: CappedCount }>;
+  /** Like `collection.findCursorPage`. */
+  findCursorPage<P extends Projection | undefined = undefined>(filter?: Filter, options?: FindCursorPageOptions<P>):
+    BatchQuery<FoundCursorPage<CursorPageDocument<T, P>>>;
   /** Like `collection.findPage`. */
   findPage(filter?: Filter, options?: FindPageOptions): BatchQuery<FoundPage<T>>;
   count(filter?: Filter, options?: { maxCount?: number }): BatchQuery<CappedCount>;
@@ -367,6 +405,23 @@ function compact<T extends Record<string, unknown>>(value: T): T {
 
 function filterOrNothing(filter: Filter): Filter | undefined {
   return Object.keys(filter).length > 0 ? filter : undefined;
+}
+
+function findCursorRequest(filter: Filter, options: FindCursorPageOptions) {
+  const { sort, projection, pageSize = 20, cursor } = options;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+    throw new RangeError(`findCursorPage pageSize must be an integer from 1 to ${MAX_PAGE_SIZE}.`);
+  }
+  if (cursor === '') throw new TypeError('findCursorPage cursor must be a nonempty token.');
+  return { filter: filterOrNothing(filter), sort: toSortPairs(sort), projection, limit: pageSize, cursor: cursor ?? undefined };
+}
+
+function parseFoundCursorPage<T>(result: RecordFindResult): FoundCursorPage<T> {
+  const { hasMore, nextCursor } = result.pageInfo;
+  return {
+    items: result.items.map((record) => toDoc<T>(record)),
+    pageInfo: { hasMore, nextCursor: hasMore && nextCursor ? nextCursor : null },
+  };
 }
 
 /** `recordAggregatePipeline` body of one numbered page with its capped total. */
@@ -490,18 +545,27 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
 
   find(filter: Filter = {}, options: FindOptions = {}): Cursor<WithMeta<T>> {
     return new Cursor<WithMeta<T>>(async ({ token, size, sort, projection }) => {
-      const result = await this.post<{ items: UnsRecord[]; pageInfo: PageInfo }>('recordFind', {
-        filter: Object.keys(filter).length > 0 ? filter : undefined,
+      const result = await this.post<RecordFindResult>('recordFind', {
+        filter: filterOrNothing(filter),
         sort,
         projection,
         limit: size,
         cursor: typeof token === 'string' ? token : undefined,
       });
-      return {
-        items: result.items.map((record) => toDoc<T>(record)),
-        next: result.pageInfo.hasMore && result.pageInfo.nextCursor ? result.pageInfo.nextCursor : null,
-      };
+      const { items, pageInfo } = parseFoundCursorPage<T>(result);
+      return { items, next: pageInfo.nextCursor };
     }, options);
+  }
+
+  /**
+   * One keyset page, without a total or automatic follow-up. Keep the filter
+   * and sort fixed when passing the previous page's nextCursor.
+   */
+  async findCursorPage<P extends Projection | undefined = undefined>(
+    filter: Filter = {}, options: FindCursorPageOptions<P> = {},
+  ): Promise<FoundCursorPage<CursorPageDocument<T, P>>> {
+    const result = await this.post<RecordFindResult>('recordFind', findCursorRequest(filter, options));
+    return parseFoundCursorPage<CursorPageDocument<T, P>>(result);
   }
 
   async findOne(filter: Filter = {}, options: Omit<FindOptions, 'limit'> = {}): Promise<WithMeta<T> | null> {
@@ -586,6 +650,13 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
           hasMore: data.pageInfo.hasMore,
           ...(data.total ? { total: data.total } : {}),
         })),
+      findCursorPage: <P extends Projection | undefined = undefined>(filter: Filter = {}, options: FindCursorPageOptions<P> = {}) => {
+        const body = findCursorRequest(filter, options);
+        return {
+          ...one('find', async () => body, parseFoundCursorPage<CursorPageDocument<T, P>>),
+          continuesCursor: body.cursor !== undefined,
+        };
+      },
       findPage: (filter = {}, options = {}) => {
         const { body, page, pageSize } = pageRequest(filter, options);
         return one('aggregate', async () => body, (data: { items: WithMeta<T>[]; total: CappedCount }) => ({
@@ -647,13 +718,16 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
 
   /**
    * Runs a pipeline (`$match`, `$sort`, `$group`, `$project`, `$set`,
-   * `$lookup`, `$unionWith`, `$unwind`, `$skip`, `$limit`, `$count`). `$sort` accepts
+   * `$lookup`, `$unionWith`, `$branch`, `$unwind`, `$skip`, `$limit`, `$count`). `$sort` accepts
    * `{ field: 1 | -1 }`; `$lookup` and `$unionWith` take `from` (a declared collection or
    * alias of this App) instead of a collection ID. Rows are whatever the
    * pipeline outputs, not wrapped records.
    * `$unionWith` appends records from its optional nested pipeline, retaining
    * duplicates. Group to deduplicate and sort before global pagination. It
    * requires the matching backend; source permissions and query budgets apply.
+   * `$branch` runs multiple pipelines over the same input once on a matching
+   * backend, then appends their rows in branch order. Foreign reads in each
+   * branch still require the usual grants and indexes.
    *
    * Pipelines of only `$match` / `$sort` page by cursor; any other stage pages
    * by offset (UNS rejects cursors for transformed results). The `$exists`,
@@ -707,6 +781,9 @@ export class Collection<T extends object = Record<string, unknown>, TInput exten
       pipeline.map(async (stage) => {
         if ('$sort' in stage && !Array.isArray(stage.$sort)) {
           return { ...stage, $sort: toSortPairs(stage.$sort as Sort) };
+        }
+        if (isBranchPipelines(stage.$branch)) {
+          return { ...stage, $branch: await Promise.all(stage.$branch.map(branch => this.prepareStages(branch))) };
         }
         for (const operator of ['$lookup', '$unionWith']) {
           if (!stage[operator] || typeof stage[operator] !== 'object') continue;

@@ -37,6 +37,18 @@ orders.find({ status: 'DRAFT' }, { sort: { '_meta.createdAt': -1 }, limit: 50 })
   void revision;
   void status;
 });
+orders.findCursorPage({ status: 'DRAFT' }).then(({ items, pageInfo }) => {
+  const item: Doc<typeof workOrders> = items[0];
+  const token: string | null = pageInfo.nextCursor;
+  void [item, token];
+});
+data.queryBatch({ page: orders.query.findCursorPage({}, { projection: { code: 1 } }) }).then(({ page }) => {
+  const code: string | undefined = page.items[0].code;
+  const id: string = page.items[0]._id;
+  // @ts-expect-error a cursor page with projection may omit status
+  const status: 'DRAFT' | 'DONE' = page.items[0].status;
+  void [code, id, status];
+});
 const draft: NewDoc<typeof workOrders> = { code: 'WO-2', status: 'DRAFT' };
 orders.insertOne(draft);
 orders.insertOne(draft).then(result => {

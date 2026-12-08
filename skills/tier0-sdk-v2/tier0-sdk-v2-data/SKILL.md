@@ -32,6 +32,8 @@ SDK 返回扁平文档 `{_id,...业务字段,_meta}`，原始 UNS 返回 `{id,da
 
 列表、搜索、报表和普通详情在服务端完成鉴权与范围过滤后直接返回。多项读取需要同一请求快照时用 `queryBatch`。普通查询省略读后的 `data.transact` 版本复核。
 
+列表优先按业务字段排序，用 `findCursorPage` 逐页读取。需要关联展示字段时，在数据库中先限定当前页再用 `$lookup`。已有 App 先核对锁定 SDK 的可用方法，见[分页后关联展示字段](references/read-write.md#分页后关联展示字段)。
+
 | 任务 | 参考 |
 | --- | --- |
 | 声明数据表（读写 / 只读）、Schema、业务目录、唯一键、TTL、种子（查询索引由平台自动建） | [建模](references/modeling.md) |
