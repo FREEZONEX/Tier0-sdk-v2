@@ -268,6 +268,38 @@ export type UnsV2SubscriptionEvent =
    */
   | { type: 'reset'; reason: string; message?: string };
 
+export type UnsV2SampleSubscribeRequest = ({ subscriptionId: string; collectionId?: never; recordIds?: never } | {
+  subscriptionId?: never; collectionId: string; recordIds: readonly string[];
+}) & { includeSnapshot?: boolean; freshnessMs?: number };
+
+export interface UnsV2SampleValue {
+  collectionId: string;
+  recordId: string;
+  data: Record<string, unknown>;
+  time: number;
+  receivedAt: number;
+  quality: string;
+  freshness: 'fresh' | 'stale' | 'unknown';
+  streamEpoch: string;
+  sequence: string;
+}
+
+export type UnsV2SampleSubscriptionEvent =
+  | ({ type: 'snapshot'; state: 'present' } & UnsV2SampleValue)
+  | { type: 'snapshot'; state: 'missing'; collectionId: string; recordId: string; freshness: 'unknown' }
+  | ({ type: 'change' } & UnsV2SampleValue)
+  | { type: 'heartbeat' }
+  | { type: 'reset'; reason: string; retryable: boolean };
+
+function sampleValue(value: unknown): UnsV2SampleValue | undefined {
+  if (!record(value) || typeof value.collectionId !== 'string' || !value.collectionId || typeof value.recordId !== 'string' || !value.recordId ||
+      !record(value.data) || !Number.isSafeInteger(value.time) || Number(value.time) <= 0 || !Number.isSafeInteger(value.receivedAt) || Number(value.receivedAt) <= 0 ||
+      typeof value.quality !== 'string' || !['fresh', 'stale', 'unknown'].includes(value.freshness as string) ||
+      typeof value.streamEpoch !== 'string' || !value.streamEpoch || typeof value.sequence !== 'string' || !/^[1-9][0-9]*$/.test(value.sequence)) return undefined;
+  return { collectionId: value.collectionId, recordId: value.recordId, data: value.data, time: value.time as number, receivedAt: value.receivedAt as number,
+    quality: value.quality, freshness: value.freshness as UnsV2SampleValue['freshness'], streamEpoch: value.streamEpoch, sequence: value.sequence };
+}
+
 function changeEvent(value: unknown): UnsV2RecordChangeEvent | undefined {
   if (!record(value) || typeof value.eventId !== 'string' || typeof value.collectionId !== 'string' ||
       typeof value.recordId !== 'string' || typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) ||
@@ -361,6 +393,36 @@ export class UnsV2ClientCore {
     return value as UnsV2Response<Name>;
   }
 
+  private async openEventStream(name: UnsV2StreamOperationName, path: string, options: RequestOptions & { lastEventId?: string }) {
+    let opened: Awaited<ReturnType<CloudTransport['getEventStream']>>;
+    try {
+      opened = await this.transport.getEventStream(path, options);
+    } catch (error) {
+      if (!(error instanceof CloudTransportError)) throw error;
+      if (error.kind === 'TRANSPORT_ABORTED') return undefined;
+      const resendable = error.kind === 'TRANSPORT_TIMEOUT' || error.kind === 'TRANSPORT_ERROR';
+      throw localError('UNS v2 event stream could not be opened.', name, false, `UNS_V2_${error.kind}`, error.status, resendable);
+    }
+    if ('text' in opened) {
+      if (opened.notForwarded) throw proxyError(opened.text, opened.status, name);
+      const unavailable = opened.status === 502 || opened.status === 503 || opened.status === 504;
+      const invalid = (enveloped: boolean) => localError(`Invalid UNS v2 event stream response. ${invalidResponseHint(opened.status)}`, name, false, 'UNS_V2_PROTOCOL_ERROR', opened.status, unavailable, {
+        notStarted: !enveloped && rejectedBeforeUns(opened.status),
+      });
+      let value: unknown;
+      try {
+        value = decodeUnsV2JSON(opened.text, 'UnsV2ErrorResponse');
+      } catch {
+        throw invalid(false);
+      }
+      const info = opened.status === 200 ? undefined : errorInfo(value, opened.status, name);
+      if (!info || !record(value) || value.code !== opened.status) throw invalid(record(value) && typeof value.code === 'number');
+      if (info.execution === 'unknown') info.execution = 'rolledBack';
+      throw new UnsV2Error(typeof value.msg === 'string' ? value.msg : info.code, info);
+    }
+    return opened;
+  }
+
   /**
    * Opens one `records:subscribe` event stream and yields its events until
    * the server ends it or `signal` aborts (the generator then returns). It
@@ -383,33 +445,8 @@ export class UnsV2ClientCore {
     for (const id of collectionIds ?? []) query.append('collectionIds', id);
     for (const id of recordIds ?? []) query.append('recordIds', id);
     const path = UNS_V2_STREAM_OPERATIONS.recordSubscribe.path + (query.size ? `?${query}` : '');
-    let opened: Awaited<ReturnType<CloudTransport['getEventStream']>>;
-    try {
-      opened = await this.transport.getEventStream(path, options);
-    } catch (error) {
-      if (!(error instanceof CloudTransportError)) throw error;
-      if (error.kind === 'TRANSPORT_ABORTED') return;
-      const resendable = error.kind === 'TRANSPORT_TIMEOUT' || error.kind === 'TRANSPORT_ERROR';
-      throw localError('UNS v2 event stream could not be opened.', name, false, `UNS_V2_${error.kind}`, error.status, resendable);
-    }
-    if ('text' in opened) {
-      if (opened.notForwarded) throw proxyError(opened.text, opened.status, name);
-      const unavailable = opened.status === 502 || opened.status === 503 || opened.status === 504;
-      const invalid = (enveloped: boolean) => localError(`Invalid UNS v2 event stream response. ${invalidResponseHint(opened.status)}`, name, false, 'UNS_V2_PROTOCOL_ERROR', opened.status, unavailable, {
-        notStarted: !enveloped && rejectedBeforeUns(opened.status),
-      });
-      let value: unknown;
-      try {
-        value = decodeUnsV2JSON(opened.text, 'UnsV2ErrorResponse');
-      } catch {
-        throw invalid(false);
-      }
-      const info = opened.status === 200 ? undefined : errorInfo(value, opened.status, name);
-      if (!info || !record(value) || value.code !== opened.status) throw invalid(record(value) && typeof value.code === 'number');
-      // A subscription is a read: never an unknown outcome.
-      if (info.execution === 'unknown') info.execution = 'rolledBack';
-      throw new UnsV2Error(typeof value.msg === 'string' ? value.msg : info.code, info);
-    }
+    const opened = await this.openEventStream(name, path, options);
+    if (!opened) return;
     try {
       for await (const event of parseServerSentEvents(opened.stream)) {
         // A keep-alive comment counts as a heartbeat too.
@@ -440,6 +477,80 @@ export class UnsV2ClientCore {
       if (error instanceof UnsV2Error) throw error;
       if (error instanceof ServerSentEventsError) throw localError(error.message, name, false, 'UNS_V2_PROTOCOL_ERROR', 200, true);
       throw localError('UNS v2 event stream broke.', name, false, 'UNS_V2_TRANSPORT_ERROR', 200, true);
+    } finally {
+      opened.close();
+    }
+  }
+
+  /** Opens one best-effort Sample stream. A reset ends this iterator; missed values cannot be replayed. */
+  async *subscribeSamples(request: UnsV2SampleSubscribeRequest, options: RequestOptions = {}): AsyncGenerator<UnsV2SampleSubscriptionEvent> {
+    const name = 'sampleSubscribe';
+    const validId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 128;
+    if (!record(request)) throw new TypeError('Tier0 SDK: invalid Sample subscription.');
+    const managed = request.subscriptionId !== undefined;
+    if (managed ? !validId(request.subscriptionId) || request.collectionId !== undefined || request.recordIds !== undefined :
+      !validId(request.collectionId) || !Array.isArray(request.recordIds) || request.recordIds.length < 1 || request.recordIds.length > 200 ||
+      request.recordIds.some(id => !validId(id)) || new Set(request.recordIds).size !== request.recordIds.length) {
+      throw new TypeError('Tier0 SDK: choose a subscriptionId or one collection with 1–200 distinct recordIds.');
+    }
+    if (request.includeSnapshot !== undefined && typeof request.includeSnapshot !== 'boolean') throw new TypeError('Tier0 SDK: invalid includeSnapshot.');
+    if (request.freshnessMs !== undefined && (!Number.isSafeInteger(request.freshnessMs) || request.freshnessMs < 1 || request.freshnessMs > 86_400_000)) {
+      throw new TypeError('Tier0 SDK: freshnessMs must be 1–86400000.');
+    }
+    const query = new URLSearchParams();
+    if (managed) query.set('subscriptionId', request.subscriptionId!);
+    else {
+      query.set('collectionId', request.collectionId!);
+      for (const id of request.recordIds!) query.append('recordIds', id);
+    }
+    if (request.includeSnapshot !== undefined) query.set('includeSnapshot', String(request.includeSnapshot));
+    if (request.freshnessMs !== undefined) query.set('freshnessMs', String(request.freshnessMs));
+    const opened = await this.openEventStream(name, `${UNS_V2_STREAM_OPERATIONS.sampleSubscribe.path}?${query}`, { signal: options.signal });
+    if (!opened) return;
+    try {
+      for await (const event of parseServerSentEvents(opened.stream)) {
+        if ('comment' in event) {
+          yield { type: 'heartbeat' };
+          continue;
+        }
+        if (!('event' in event)) continue;
+        if (event.event === 'heartbeat') {
+          yield { type: 'heartbeat' };
+          continue;
+        }
+        if (event.event !== 'snapshot' && event.event !== 'change' && event.event !== 'reset') continue;
+        let body: unknown;
+        try { body = decodeUnsV2JSON(event.data, 'CloudSampleSubscribeResponse'); } catch { body = undefined; }
+        if (event.event === 'reset') {
+          if (!record(body) || typeof body.reason !== 'string' || !body.reason || typeof body.retryable !== 'boolean') {
+            throw localError('Invalid UNS v2 Sample reset event.', name, false, 'UNS_V2_PROTOCOL_ERROR', 200, true);
+          }
+          yield { type: 'reset', reason: body.reason, retryable: body.retryable };
+          return;
+        }
+        if (event.event === 'snapshot' && record(body) && body.state === 'missing' && typeof body.collectionId === 'string' && body.collectionId &&
+            typeof body.recordId === 'string' && body.recordId && body.freshness === 'unknown') {
+          if (!managed && (body.collectionId !== request.collectionId || !request.recordIds!.includes(body.recordId))) {
+            throw localError('UNS v2 Sample event is outside the subscription.', name, false, 'UNS_V2_PROTOCOL_ERROR', 200, false);
+          }
+          yield { type: 'snapshot', state: 'missing', collectionId: body.collectionId, recordId: body.recordId, freshness: 'unknown' };
+          continue;
+        }
+        const sample = sampleValue(body);
+        if (!sample || event.event === 'snapshot' && (!record(body) || body.state !== 'present')) {
+          throw localError('Invalid UNS v2 Sample event.', name, false, 'UNS_V2_PROTOCOL_ERROR', 200, true);
+        }
+        if (!managed && (sample.collectionId !== request.collectionId || !request.recordIds!.includes(sample.recordId))) {
+          throw localError('UNS v2 Sample event is outside the subscription.', name, false, 'UNS_V2_PROTOCOL_ERROR', 200, false);
+        }
+        if (event.event === 'snapshot') yield { type: 'snapshot', state: 'present', ...sample };
+        else yield { type: 'change', ...sample };
+      }
+    } catch (error) {
+      if (options.signal?.aborted) return;
+      if (error instanceof UnsV2Error) throw error;
+      if (error instanceof ServerSentEventsError) throw localError(error.message, name, false, 'UNS_V2_PROTOCOL_ERROR', 200, true);
+      throw localError('UNS v2 Sample stream broke.', name, false, 'UNS_V2_TRANSPORT_ERROR', 200, true);
     } finally {
       opened.close();
     }

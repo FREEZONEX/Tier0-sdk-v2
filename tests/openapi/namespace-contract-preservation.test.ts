@@ -47,7 +47,7 @@ it('preserves the reviewed business-name Namespace contract with explicit App co
     visit(schemas[name]);
   }
   expect(Object.keys(operations)).toHaveLength(53);
-  expect(Object.keys(schemas)).toHaveLength(214);
+  expect(Object.keys(schemas)).toHaveLength(217);
   // Verify the approved context and neutral view deltas before comparing all
   // other operations and reachable schemas to the reviewed business-name digest.
   const appContext = schemas.AppContext as {
@@ -60,6 +60,19 @@ it('preserves the reviewed business-name Namespace contract with explicit App co
   expect(appContext.properties.dataState.description).toContain('APP_DATA_POLICY_DISABLED');
   expect(appContext.required.filter(name => name === 'dataState')).toHaveLength(1);
   const baselineSchemas = structuredClone(schemas);
+  const metadataInput = baselineSchemas.MetadataCollectionInput as { properties: Record<string, unknown>; required: string[] };
+  expect(metadataInput.required).not.toContain('samplePolicy');
+  expect(metadataInput.properties.samplePolicy).toEqual({ $ref: '#/components/schemas/SamplePolicy' });
+  expect(schemas.SamplePolicy).toMatchObject({ type: 'object', properties: {
+    realtimeStream: { $ref: '#/components/schemas/SampleRealtimePolicy' },
+    persistence: { $ref: '#/components/schemas/SamplePersistencePolicy' },
+  } });
+  expect(schemas.SampleRealtimePolicy).toMatchObject({ type: 'object', properties: { enabled: { type: 'boolean' } } });
+  expect(schemas.SamplePersistencePolicy).toMatchObject({ type: 'object', properties: { mode: { type: 'string', enum: ['existing', 'none'] } } });
+  delete metadataInput.properties.samplePolicy;
+  delete baselineSchemas.SamplePolicy;
+  delete baselineSchemas.SampleRealtimePolicy;
+  delete baselineSchemas.SamplePersistencePolicy;
   const limits = baselineSchemas.CloudAppDataLimits as { properties: Record<string, unknown>; required: string[] };
   expect(limits.required).not.toContain('transaction');
   expect(limits.properties.transaction).toMatchObject({

@@ -4140,6 +4140,210 @@
       "responseSchema": {
         "$ref": "#/components/schemas/UnsV2RecordUpdateManyAtomicResponse"
       }
+    },
+    {
+      "resource": "sample",
+      "resourceId": 212,
+      "permission": "uns.read",
+      "appAllowed": true,
+      "mcp": false,
+      "name": "sampleSubscriptionCreate",
+      "handler": "UnsV2SampleSubscriptionCreate",
+      "request": "CloudSampleSubscriptionCreateReq",
+      "response": "CloudSampleSubscriptionResponse",
+      "suffix": "/uns/sample-subscriptions",
+      "summary": "Create a temporary Sample subscription",
+      "sideEffect": true,
+      "cloudExtension": true,
+      "audience": "app",
+      "starter": false,
+      "method": "POST",
+      "permissionAnyOf": [],
+      "minPermission": 1,
+      "scope": "uns:read",
+      "readOnly": false,
+      "tags": [
+        "时序数据"
+      ],
+      "operation": "sampleSubscriptionCreate",
+      "path": "/uns/sample-subscriptions",
+      "supported": true,
+      "requestSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionCreateReq"
+      },
+      "responseSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionResponse"
+      }
+    },
+    {
+      "resource": "sample",
+      "resourceId": 212,
+      "permission": "uns.read",
+      "appAllowed": true,
+      "mcp": false,
+      "name": "sampleSubscriptionGet",
+      "handler": "UnsV2SampleSubscriptionGet",
+      "request": "CloudSampleSubscriptionIDReq",
+      "response": "CloudSampleSubscriptionResponse",
+      "suffix": "/uns/sample-subscriptions:get",
+      "summary": "Read a Sample subscription",
+      "sideEffect": false,
+      "cloudExtension": true,
+      "audience": "app",
+      "starter": false,
+      "method": "POST",
+      "permissionAnyOf": [],
+      "minPermission": 1,
+      "scope": "uns:read",
+      "readOnly": true,
+      "tags": [
+        "时序数据"
+      ],
+      "operation": "sampleSubscriptionGet",
+      "path": "/uns/sample-subscriptions:get",
+      "supported": true,
+      "requestSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionIDReq"
+      },
+      "responseSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionResponse"
+      }
+    },
+    {
+      "resource": "sample",
+      "resourceId": 212,
+      "permission": "uns.read",
+      "appAllowed": true,
+      "mcp": false,
+      "name": "sampleSubscriptionRegister",
+      "handler": "UnsV2SampleSubscriptionRegister",
+      "request": "CloudSampleSubscriptionUpdateReq",
+      "response": "CloudSampleSubscriptionResponse",
+      "suffix": "/uns/sample-subscriptions:register",
+      "summary": "Add Record IDs to a Sample subscription",
+      "sideEffect": true,
+      "cloudExtension": true,
+      "audience": "app",
+      "starter": false,
+      "method": "POST",
+      "permissionAnyOf": [],
+      "minPermission": 1,
+      "scope": "uns:read",
+      "readOnly": false,
+      "tags": [
+        "时序数据"
+      ],
+      "operation": "sampleSubscriptionRegister",
+      "path": "/uns/sample-subscriptions:register",
+      "supported": true,
+      "requestSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionUpdateReq"
+      },
+      "responseSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionResponse"
+      }
+    },
+    {
+      "resource": "sample",
+      "resourceId": 212,
+      "permission": "uns.read",
+      "appAllowed": true,
+      "mcp": false,
+      "name": "sampleSubscriptionUnregister",
+      "handler": "UnsV2SampleSubscriptionUnregister",
+      "request": "CloudSampleSubscriptionUpdateReq",
+      "response": "CloudSampleSubscriptionResponse",
+      "suffix": "/uns/sample-subscriptions:unregister",
+      "summary": "Remove Record IDs from a Sample subscription",
+      "sideEffect": true,
+      "cloudExtension": true,
+      "audience": "app",
+      "starter": false,
+      "method": "POST",
+      "permissionAnyOf": [],
+      "minPermission": 1,
+      "scope": "uns:read",
+      "readOnly": false,
+      "tags": [
+        "时序数据"
+      ],
+      "operation": "sampleSubscriptionUnregister",
+      "path": "/uns/sample-subscriptions:unregister",
+      "supported": true,
+      "requestSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionUpdateReq"
+      },
+      "responseSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionResponse"
+      }
+    },
+    {
+      "resource": "sample",
+      "resourceId": 212,
+      "permission": "uns.read",
+      "appAllowed": true,
+      "mcp": false,
+      "name": "sampleSubscriptionDelete",
+      "handler": "UnsV2SampleSubscriptionDelete",
+      "request": "CloudSampleSubscriptionIDReq",
+      "response": "CloudSampleSubscriptionDeleteResponse",
+      "suffix": "/uns/sample-subscriptions:delete",
+      "summary": "Delete a Sample subscription",
+      "sideEffect": true,
+      "cloudExtension": true,
+      "audience": "app",
+      "starter": false,
+      "method": "POST",
+      "permissionAnyOf": [],
+      "minPermission": 1,
+      "scope": "uns:read",
+      "readOnly": false,
+      "tags": [
+        "时序数据"
+      ],
+      "operation": "sampleSubscriptionDelete",
+      "path": "/uns/sample-subscriptions:delete",
+      "supported": true,
+      "requestSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionIDReq"
+      },
+      "responseSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscriptionDeleteResponse"
+      }
+    },
+    {
+      "resource": "sample",
+      "resourceId": 212,
+      "permission": "uns.read",
+      "appAllowed": true,
+      "mcp": false,
+      "name": "sampleSubscribe",
+      "handler": "UnsV2SampleSubscribe",
+      "request": "CloudSampleSubscribeReq",
+      "response": "CloudSampleSubscribeResponse",
+      "suffix": "/uns/samples:subscribe",
+      "method": "GET",
+      "transport": "sse",
+      "summary": "Subscribe to live Sample values",
+      "cloudExtension": true,
+      "audience": "app",
+      "starter": false,
+      "permissionAnyOf": [],
+      "minPermission": 1,
+      "scope": "uns:read",
+      "readOnly": true,
+      "tags": [
+        "时序数据"
+      ],
+      "operation": "sampleSubscribe",
+      "path": "/uns/samples:subscribe",
+      "supported": true,
+      "requestSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscribeReq"
+      },
+      "responseSchema": {
+        "$ref": "#/components/schemas/CloudSampleSubscribeResponse"
+      }
     }
   ],
   "schemas": {
@@ -23643,6 +23847,9 @@
           ],
           "nullable": true,
           "description": "Containing directory ID. Omitted on create or null means root; omitted on update preserves placement. Moving does not change collection identity or data."
+        },
+        "samplePolicy": {
+          "$ref": "#/components/schemas/SamplePolicy"
         }
       },
       "required": [
@@ -27070,6 +27277,268 @@
         "maxIds"
       ],
       "description": "前两项按顺序读取完整 Record ID 页和探测空结果，后续 aggregate 可在 $match 字段的 $in 里使用单元素列表 [\"$batch.recordIds\"]。ID 来源必须是空筛选且 limit=maxIds 的 find，空探测必须是 limit=1 且仅投影 _id 的 ID 前缀查找。仅当 ID 数在 minIds–maxIds 且探测证明为空时，绑定同一快照中的 ID。"
+    },
+    "CloudSampleSubscriptionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "integer"
+        },
+        "msg": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/components/schemas/CloudSampleSubscriptionDefinition"
+        }
+      },
+      "required": [
+        "code",
+        "msg",
+        "requestId",
+        "data"
+      ]
+    },
+    "CloudSampleSubscriptionDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "collectionId": {
+          "type": "string"
+        },
+        "recordIds": {
+          "type": "array",
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "subscriptionId",
+        "recordIds",
+        "version",
+        "expiresAt"
+      ]
+    },
+    "CloudSampleSubscriptionCreateReq": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "CloudSampleSubscriptionIDReq": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "subscriptionId"
+      ]
+    },
+    "CloudSampleSubscriptionUpdateReq": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "recordIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "subscriptionId",
+        "collectionId",
+        "recordIds",
+        "expectedVersion"
+      ]
+    },
+    "CloudSampleSubscriptionDeleteResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "integer"
+        },
+        "msg": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "deleted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "deleted"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "msg",
+        "requestId",
+        "data"
+      ]
+    },
+    "CloudSampleSubscribeResponse": {
+      "type": "string",
+      "description": "SSE snapshot and change frames contain current Sample values, quality and freshness. Reset frames contain a reason and indicate whether reconnection is permitted. Delivery is best effort without replay."
+    },
+    "CloudSampleSubscribeReq": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "recordIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "includeSnapshot": {
+          "type": "boolean",
+          "default": true
+        },
+        "freshnessMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "subscriptionId"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "collectionId"
+                ]
+              },
+              {
+                "required": [
+                  "recordIds"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "collectionId",
+            "recordIds"
+          ],
+          "not": {
+            "required": [
+              "subscriptionId"
+            ]
+          }
+        }
+      ]
+    },
+    "SamplePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "realtimeStream": {
+          "$ref": "#/components/schemas/SampleRealtimePolicy"
+        },
+        "persistence": {
+          "$ref": "#/components/schemas/SamplePersistencePolicy"
+        }
+      },
+      "required": []
+    },
+    "SampleRealtimePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": []
+    },
+    "SamplePersistencePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "existing",
+            "none"
+          ],
+          "default": "existing"
+        }
+      },
+      "required": []
     }
   }
 }
