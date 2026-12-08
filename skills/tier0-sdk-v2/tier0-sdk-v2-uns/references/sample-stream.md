@@ -11,7 +11,7 @@
 }
 ```
 
-`none` 不保存 Sample 历史，实时流按尽力投递；需要保留历史时使用 `existing`。服务端也必须启用相应的实时能力。只需读取实时值时可直接订阅，不必先创建临时订阅。
+`none` 不保存 Sample 历史，实时流按尽力投递；需要保留历史时使用 `existing`。Cloud 中，如果工作区启用了 MetadataEvents，直接写入产生的业务事件可能在数据库 outbox 中暂存 Sample 内容，按业务事件的保留策略处理，因此 `none` 不表示内容完全不经过数据库。服务端也必须启用相应的实时能力。只需读取实时值时可直接订阅，不必先创建临时订阅。
 
 ```ts
 import { createClient } from '@tier0/sdk-v2';
