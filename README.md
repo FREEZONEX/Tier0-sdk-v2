@@ -148,6 +148,26 @@ export function changes(request: Request, visitor: Visitor): Response {
 
 帧：`event: change`（`{ eventId, collection, change, recordId, revision, occurredAt }`，不带记录数据）、`event: reset`（`{ reason }`：可能漏了变更，重新加载）、`event: unavailable`（`{ reason }`：上游连不上，仍在重试），每 15 秒一个只带 `id` 的帧推进位置（还没有位置时是 `: heartbeat` 注释）。`id` 是转发器自己的位置（`<epoch>.<seq>`），不是 UNS 游标，只在上游能送达其后所有变更时才给：冷启动时上游第一次连上之前浏览器拿不到位置，连上后每个浏览器先收到 `reset`（`upstream-started`）再拿位置，所以上游就绪前读过的数据会重读。转发器记住最后的 UNS 位置：上游失败、或最后一个浏览器离开 30 秒后关闭，都从这个位置重开，epoch 不变、不漏、不 reset；只有 UNS 回 `reset`（游标过期、访问范围变化、集合重建）才换 epoch，等上游重新连上后给连着的浏览器发 `reset`。重连带 `Last-Event-ID` 时，在当前 epoch 的最近 1000 条里找得到就补发之后的，找不到（换了 epoch、太旧、伪造）就只给这个浏览器一个 `reset`。上游连不上（例如超过订阅上限的 429、`APP_NOT_READY`）时状态变成 `unavailable`：`onStatus` 回调、`logger.warn` 记一次、所有浏览器收到 `event: unavailable`；`relay.status` 可查。每个浏览器连接 10 分钟（±10%）后结束，浏览器重连时 App 的路由重新认证；`filter` 抛错的变更不发。转发器不发 `retry:`：重连节奏由浏览器端 `@tier0/sdk-v2/event-stream` 自己决定（平台错误、App 休眠、页面隐藏都在那里处理）；页面隐藏时断开，可见时带 `Last-Event-ID` 续传。
 
+**订阅 Sample 实时值**：在支持 Sample SSE 的环境中，服务端可直接选择一个集合和最多 200 个 Record。集合需启用实时 Sample 发布；无论是否保留历史，流都是尽力投递，断线期间的值可能丢失，不支持 `Last-Event-ID`。`freshnessMs` 依据服务端接收时间区分 `fresh` / `stale`，省略时为 `unknown`；设备上报的 `quality` 原样保留。
+
+```ts
+const controller = new AbortController();
+for await (const event of tier0.uns.subscribeSamples({
+  collectionId: 'machines',
+  recordIds: ['motor-1', 'motor-2'],
+  freshnessMs: 1000,
+}, { signal: controller.signal })) {
+  if (event.type === 'snapshot' && event.state === 'missing') continue;
+  if (event.type === 'snapshot' || event.type === 'change') console.log(event.recordId, event.data, event.quality, event.freshness);
+  if (event.type === 'reset') {
+    // retryable=true 时由应用按自己的退避策略重新订阅；false 时先处理授权或订阅变更。
+    break;
+  }
+}
+```
+
+也可使用 `sampleSubscriptionCreate`、`sampleSubscriptionRegister`、`sampleSubscriptionGet`、`sampleSubscriptionUnregister` 和 `sampleSubscriptionDelete` 管理临时订阅，然后用 `{ subscriptionId }` 连接。服务端应用应按访问者权限过滤转发给浏览器的数据；API Key 不进入浏览器。
+
 ## 能力与入口
 
 | 入口 | 能力 |

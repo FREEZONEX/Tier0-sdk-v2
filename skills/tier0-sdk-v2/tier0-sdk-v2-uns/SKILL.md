@@ -26,6 +26,7 @@ description: 使用 @tier0/sdk-v2 的 client.uns 管理 Collection、目录、To
 | 删除记录、回收集合、清理样本和永久删除 | [删除](references/delete.md) |
 | 恢复集合或记录 | [恢复](references/restore.md) |
 | 完整分页、采样、事务和写入恢复 | [数据工作流](references/data-workflows.md) |
+| Sample 实时订阅与临时订阅管理 | [实时采样](references/sample-stream.md) |
 | 业务目录、Topic、元数据事务 | [命名空间](references/namespace.md) |
 
 ## 写入结果

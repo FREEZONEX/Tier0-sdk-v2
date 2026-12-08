@@ -20,7 +20,7 @@
       "capability": "x-tier0-opcua-server: static available=false; online availability is workspace/registry authoritative"
     }
   },
-  "sourceDerivedContractSHA256": "17b44d8bc050b5af16aa07ddced2469adc3426f204ec1fde392f5525ec07a06e",
+  "sourceDerivedContractSHA256": "96c83473c9f25e4378c7f4178b8a67923e2eadf54db6ea37c72e0e3c1906d6a5",
   "schemaUpdates": [
     {
       "scope": "source-stream-public",
@@ -690,6 +690,102 @@
           "resultSHA256": "1ca3198bd05f4776df4912078cdd303efa20ec77abae455be30dd05bda07b753"
         }
       }
+    },
+    {
+      "scope": "sample-subscriptions",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "2d3bc1fafe1475a80794646e5383e2fcda5c2c2c",
+      "sourceKind": "committed",
+      "inputs": {
+        "contracts/uns-v2/contract.json": {
+          "path": "service/unssvr/internal/domain/unsv2/contract_generated.go",
+          "sourceSHA256": "62420de738560b05eee2eb7645f84fc3fb7bd8f6831751e9981ef9102b59520f",
+          "baseSHA256": "17b44d8bc050b5af16aa07ddced2469adc3426f204ec1fde392f5525ec07a06e",
+          "resultSHA256": "e89689228d8256244f41b8c7f1f47a044ca8d8ca976e6cb1d4ebf790e35f3ff4"
+        },
+        "contracts/uns-v2/manifest.json": {
+          "path": "share/unscontract/manifest.json",
+          "sourceSHA256": "cafd7552fdc3ccdad0cffd8abb8f5e5aab3b55c5c9d415d38a7e1673f34d1302",
+          "baseSHA256": "c036a178bac47183eb14b23e0b25ed34c7db337a7fe130762a80784f3b0c2fa2",
+          "resultSHA256": "041de25323cf8f6e0c2663390947fcdf8f22c52c9802b8b5a02b8f6279d78636"
+        },
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "c2bbf954603abd5410de9b27e0da6fe54ec0f93afe3517a59a93a48d00081041",
+          "baseSHA256": "1ca3198bd05f4776df4912078cdd303efa20ec77abae455be30dd05bda07b753",
+          "resultSHA256": "2492001b49577e23dd9b4001f20e64c686702361d0dfd58140dd1ca6a2e7bd4f"
+        },
+        "contracts/uns-v2/registry_generated.go": {
+          "path": "share/unscontract/registry_generated.go",
+          "sourceSHA256": "ac862087ef5f07f7f2f623402656beff138e43317eb26a5a3040ad6da6d35c0d",
+          "baseSHA256": "1de1afc304728f414932673e51d07b780cff3c37a9e0340cd7ee2a987c574376",
+          "resultSHA256": "1e05ed128f2823818667b0fa7352d2fb8b233b659bf1c43f54fce6b8233a4213"
+        }
+      },
+      "operations": [
+        "sampleSubscriptionCreate",
+        "sampleSubscriptionGet",
+        "sampleSubscriptionRegister",
+        "sampleSubscriptionUnregister",
+        "sampleSubscriptionDelete",
+        "sampleSubscribe"
+      ],
+      "schemas": [
+        "CloudSampleSubscribeReq",
+        "CloudSampleSubscribeResponse",
+        "CloudSampleSubscriptionCreateReq",
+        "CloudSampleSubscriptionDefinition",
+        "CloudSampleSubscriptionDeleteResponse",
+        "CloudSampleSubscriptionIDReq",
+        "CloudSampleSubscriptionResponse",
+        "CloudSampleSubscriptionUpdateReq",
+        "DocUnsV2SampleSubscriptionCreateResponse",
+        "DocUnsV2SampleSubscriptionDeleteResponse",
+        "DocUnsV2SampleSubscriptionGetResponse",
+        "DocUnsV2SampleSubscriptionRegisterResponse",
+        "DocUnsV2SampleSubscriptionUnregisterResponse"
+      ],
+      "paths": [
+        "/uns/sample-subscriptions",
+        "/uns/sample-subscriptions:get",
+        "/uns/sample-subscriptions:register",
+        "/uns/sample-subscriptions:unregister",
+        "/uns/sample-subscriptions:delete",
+        "/uns/samples:subscribe"
+      ],
+      "sourceContractRevision": "cloud-source-impact/2+source-vendor/2+data/3+pipeline-branch/1+record-reads/1+record-batch-scope/1+stream-receipt/1+stream-run-error/1+stream-run-diagnostics/1+stream-run-delivery/1+stream-deploy-guard/1+stream-diagnostics/1+collection-namespace/1+business-name/1+http-acquisition/2+http-source-role/1+http-source-request/1+sql-inline-credentials/1+app-collection/2+collection-ownership/1+metadata/1+collection-purge/1+namespace-purge/1+app-context/5+collection-ttl/1+auto-index/1+error-model/1+crud-consolidation/1+record-insert-return/1+lifecycle-consolidation/1+mutation-defaults/1+api-surface/2+source-stream-single-model+source-lifecycle/2+edge-config/1+edge-discovery/1+edge-binding-status/1+edge-resource-discovery/1+fleet-upgrade-read/1+unified-source-stream/1+sql-source-connection/1+source-health/2+fleet-diagnostics/2+sample-subscribe/1+app-data/3+hosted-control/1+source-bindings/1+record-notifications/1+record-delete-samples/1+stream-history/1+app-collections/2+http-in/1+app-resource-access/2+stream-control-probe-retirement/1+http-push-retirement/1+app-data-rule-retirement/1+app-key-model/1+sample-delete-exact/1"
+    },
+    {
+      "scope": "sample-policy",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "2d3bc1fafe1475a80794646e5383e2fcda5c2c2c",
+      "sourceKind": "committed",
+      "inputs": {
+        "contracts/uns-v2/contract.json": {
+          "path": "service/unssvr/internal/domain/unsv2/contract_generated.go",
+          "sourceSHA256": "62420de738560b05eee2eb7645f84fc3fb7bd8f6831751e9981ef9102b59520f",
+          "baseSHA256": "e89689228d8256244f41b8c7f1f47a044ca8d8ca976e6cb1d4ebf790e35f3ff4",
+          "resultSHA256": "96c83473c9f25e4378c7f4178b8a67923e2eadf54db6ea37c72e0e3c1906d6a5"
+        },
+        "contracts/uns-v2/manifest.json": {
+          "path": "share/unscontract/manifest.json",
+          "sourceSHA256": "cafd7552fdc3ccdad0cffd8abb8f5e5aab3b55c5c9d415d38a7e1673f34d1302",
+          "baseSHA256": "041de25323cf8f6e0c2663390947fcdf8f22c52c9802b8b5a02b8f6279d78636",
+          "resultSHA256": "e3035349a0f83b5ade70039ac12abe1d1cebe9b1ed7336246c407ef92ad1b604"
+        },
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "c2bbf954603abd5410de9b27e0da6fe54ec0f93afe3517a59a93a48d00081041",
+          "baseSHA256": "2492001b49577e23dd9b4001f20e64c686702361d0dfd58140dd1ca6a2e7bd4f",
+          "resultSHA256": "61ef8ac3693463aa4a1797a89eeea55df8bd4ab61d6dac245a11e66501044fa9"
+        }
+      },
+      "schemas": [
+        "MetadataCollectionInput",
+        "SamplePolicy",
+        "SampleRealtimePolicy",
+        "SamplePersistencePolicy"
+      ]
     }
   ],
   "note": "Source/Stream public operations and transitive schemas are synchronized separately; unrelated operation contracts retain their pinned base."
