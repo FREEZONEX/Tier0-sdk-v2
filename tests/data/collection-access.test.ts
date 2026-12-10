@@ -11,7 +11,7 @@ import {
   type SubscriptionEvent,
 } from '../../src/data/index.js';
 
-// Draft / published faces: every table is linked read or readwrite; the App key selects the face.
+// Collection access declarations and backward-compatible face-reason error handling.
 const orders = defineCollection({
   alias: 'orders',
   name: '生产工单',

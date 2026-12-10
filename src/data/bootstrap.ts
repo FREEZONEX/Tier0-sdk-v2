@@ -2,21 +2,23 @@
  * First-access bootstrap: one batched `ensure` of every declared collection.
  *
  * - ensure only creates or widens; storage never narrows from here, so old
- *   and new code may cold-start in any order. The App key decides the face:
- *   Preview ensures the draft face, the published App the published face.
- * - Read declarations (`access: 'read'`) are ensured too but never change a
- *   table: `verified` resolves the ID, `incompatible` means the linked table
- *   lacks declared fields, `unbound` means no table is linked yet.
- * - Per-alias outcomes, other aliases keep working:
- *   - `needsConfirmation` (another App also links the table): Preview fails
- *     calls on that alias with SCHEMA_CONFIRMATION_REQUIRED (409) until a user
- *     confirms; a deployment logs it and serves the stored structure.
+ *   and new code may cold-start in any order. On current single-face release
+ *   servers, Preview and deployments share the same UNS collections.
+ * - Read declarations (`access: 'read'`) never change a table locally and
+ *   refuse writes locally; on servers supporting read declarations, `verified`
+ *   resolves the ID, `incompatible` means the linked table lacks declared
+ *   fields, and `unbound` means no table is linked yet.
+ * - Per-alias outcomes, other aliases keep working (for servers that emit
+ *   extended statuses; single-face release servers return `created` /
+ *   `unchanged` / `widened`):
+ *   - `needsConfirmation`: Preview fails calls on that alias with
+ *     SCHEMA_CONFIRMATION_REQUIRED (409) until a user confirms; a deployment
+ *     logs it and serves the stored structure.
  *   - `incompatible`: Preview fails with COLLECTION_SCHEMA_INCOMPATIBLE (409);
  *     a deployment logs it and keeps serving.
  *   - `unbound`: every runtime fails with COLLECTION_UNBOUND (503); a call
  *     ensures again at most once per REBUILD_INTERVAL_MS.
- *   The SDK never sends `expectedRevision` or `face`: only the platform
- *   applies a shared change, after the user confirmed it.
+ *   The SDK never sends `expectedRevision` or `face`.
  * - The result is memoized per client, i.e. per server process; a client
  *   built from edited declarations ensures again.
  *   Failures are not memoized: a later call retries (an imported App may
@@ -63,10 +65,9 @@ export interface EnsureNote {
 }
 
 /**
- * Per-declaration ensure outcome. `created` / `activated` / `widened` / `unchanged` / `verified` resolve the ID;
- * `needsConfirmation` (another App also links the table and the declaration widens it: a user must confirm),
- * `incompatible` (the linked table does not satisfy a read declaration) and `unbound` (no table is linked to a read
- * declaration) are handled per runtime, see `createBootstrap`.
+ * Per-declaration ensure outcome. Single-face release servers return `created` / `widened` / `unchanged`.
+ * Extended statuses (`activated`, `verified`, `needsConfirmation`, `incompatible`, `unbound`) are retained for
+ * backward compatibility and handled per runtime when returned by the server; see `createBootstrap`.
  */
 export type EnsureStatus =
   | 'created'
@@ -103,10 +104,17 @@ export interface EnsureIncompatibility {
 
 export interface EnsureResult {
   alias: string;
-  /** Physical ID of the face this App key resolves to; empty for `unbound`. */
+  /** Physical UNS collection ID; empty for `unbound`. */
   collectionId: string;
-  /** The table's identity (its published-face ID); empty for `unbound`. Absent from older servers. */
+  /**
+   * @deprecated Legacy app-env-split dual-face field retained for backward compatibility.
+   * Absent on single-face release servers where `collectionId` is the sole collection identity.
+   */
   logicalId?: string | null;
+  /**
+   * @deprecated Legacy app-env-split dual-face field retained for backward compatibility.
+   * Preview and deployments share a single UNS data face on current release servers.
+   */
   face?: 'draft' | 'published';
   access?: 'read' | 'readwrite';
   permissionLevel?: 'read' | 'readwrite' | null;

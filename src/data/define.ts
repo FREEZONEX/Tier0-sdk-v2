@@ -8,10 +8,9 @@
  * linked one; `read` never changes storage and only checks that the linked
  * table satisfies the declared fields. Nothing is ever narrowed.
  *
- * A declaration is not a grant: the App data policy links each table to the
- * App as read or readwrite. Every table has a draft face and a published face;
- * Preview works on the draft face and the published App on the published face.
- * The platform picks the face from the App key; the SDK never chooses one.
+ * A declaration is not a grant: the App data policy controls access to existing
+ * collections. On current single-face release servers, Preview and deployments
+ * share the same UNS collections.
  *
  * This module is pure (Zod types only) so declarations, API input schemas and
  * build-time checks can import it without pulling in the runtime client.
