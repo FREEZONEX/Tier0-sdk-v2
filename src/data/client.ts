@@ -149,7 +149,7 @@ export interface DataClientConfig extends Omit<ClientConfig, 'getApiKey' | 'apiK
   /**
    * Runtime of this process. Defaults to TIER0_RUNTIME (`preview` | `deployed`, injected by the platform), then
    * "deployed" when NODE_ENV is production, otherwise "preview". It only decides how ensure outcomes are reported;
-   * the App key itself selects the draft face (Preview) or the published face (published App).
+   * Preview and deployments share the same UNS collections on current single-face release servers.
    */
   environment?: DataEnvironment;
   logger?: Logger;
@@ -200,8 +200,8 @@ export interface DataClient {
   ensure(): Promise<EnsureState>;
   /**
    * Resolves a declared collection, declared alias, undeclared `{ alias }` reference,
-   * or existing `{ collectionId }` reference to its current physical UNS collection ID:
-   * the draft face in Preview, the published face in the published App (the App key decides).
+   * or existing `{ collectionId }` reference to its current physical UNS collection ID
+   * (Preview and deployments share the same UNS collections on current single-face release servers).
    * A read declaration that is not linked yet fails with COLLECTION_UNBOUND.
    * Use for time-series (`client.uns.sample*`) calls instead of hard-coding IDs.
    * `{ refresh: true }` performs a rate-limited (30 s) `/uns/app/context` refresh for external aliases.

@@ -32,7 +32,7 @@ metadataDeleteOne/Many 回收元数据。集合保留 Record、Sample 和查询�
 | --- | --- |
 | 回收目录 | 同一事务回收有效子树；先前独立回收对象不加入本次批次 |
 | 回收 Topic | 保留它引用的集合 |
-| App 集合 archive | 只对本 App 独占的表有效，归档当前这一面（草稿面或发布面），另一面不动；共享表返回 SHARED_SCHEMA_CHANGE_REQUIRES_USER |
+| App 集合 archive | 归档该 App 声明的 UNS 集合（预览与已发布 App 共用同一套 UNS 集合，归档对两者同步生效） |
 | App 移入回收站 | 只停用 App 的凭据，数据表和目录都不动；永久删除 App 时默认只解除关联，最后一个读写关联方可以勾选软删除该表 |
 
 其他对象的引用不阻止集合回收，不连带删除引用方。metadataDeleteMany 使用明确 filter/maxDocs，超过上限整体拒绝；目录计数只计显式目标，子树由服务端处理。恢复规则见 [恢复](restore.md)。
