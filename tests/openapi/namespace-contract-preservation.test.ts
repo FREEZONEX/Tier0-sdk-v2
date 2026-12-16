@@ -185,5 +185,14 @@ it('preserves the reviewed business-name Namespace contract with explicit App co
   for (const bound of ['minIds', 'maxIds']) {
     expect(scope.properties[bound]).toEqual({ type: 'integer', minimum: 1, maximum: 200 });
   }
-  expect(digest).toBe('1107e186a91c8be0d92eb3995e17df89dd6d88bda1c0576c58903c34d195f5e7');
+  // Re-pinned for committed Backend 8eb2be08e (scope app-collection-sample-schema, v9 §3.1.3):
+  // CloudAppCollectionDeclaration adds optional sampleSchema ($ref Schema) and CloudAppCollectionChanges
+  // adds optional addedSamplePaths (string[]). No operations or reachable schemas were added or removed.
+  expect((schemas.CloudAppCollectionDeclaration as { properties: Record<string, unknown>; required: string[] }).properties.sampleSchema)
+    .toMatchObject({ $ref: '#/components/schemas/Schema' });
+  expect((schemas.CloudAppCollectionDeclaration as { required: string[] }).required).not.toContain('sampleSchema');
+  expect((schemas.CloudAppCollectionChanges as { properties: Record<string, unknown>; required: string[] }).properties.addedSamplePaths)
+    .toMatchObject({ type: 'array', items: { type: 'string' } });
+  expect((schemas.CloudAppCollectionChanges as { required: string[] }).required).not.toContain('addedSamplePaths');
+  expect(digest).toBe('005b88068714b00299f21285610045ddb6eeeb25d3e876c7e573e6f6ef93b867');
 });
