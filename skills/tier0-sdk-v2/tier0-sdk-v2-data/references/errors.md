@@ -60,10 +60,6 @@ updateMany/deleteMany 部分失败的 details 是累计结果（matchedCount、m
 | COLLECTION_READ_ONLY | 只读声明的句柄不能写（403，本地拒绝，没发请求）；需要写就改成读写声明并请用户改成读写关联 |
 | SCHEMA_CONFIRMATION_REQUIRED | 预览里共享表的加宽等用户确认（409，`details.requestId/revision/changes/affectedApps`）；请用户在确认卡片或 UNS 控制台确认后重试，不要改名绕开 |
 | COLLECTION_SCHEMA_INCOMPATIBLE | 预览里只读声明与关联表结构不符（409，`details.missingPaths/typeConflicts`）；只声明表里有的字段，或请用户关联别的表 |
-| PREVIEW_PUBLISHED_WRITE_DENIED | 预览在任何授权下都不能写发布数据（403，`details.upstreamCode=FORBIDDEN`）；只在发布后的 App 写 |
-| PREVIEW_PUBLISHED_READ_DENIED | 预览读发布面需要只读关联且用户打开了「预览看发布数据」（403） |
-| DEPLOYED_DRAFT_ACCESS_DENIED | 已发布 App 碰到草稿面（403）；不要把预览拿到的 ID 写死进代码 |
-| COLLECTION_NOT_PUBLISHED | 表还没有发布面数据（409）；发布 App 时平台激活发布面 |
 | SHARED_SCHEMA_CHANGE_REQUIRES_USER | 共享表的 schema:replace / 归档 / 恢复只能由用户做（403，`details.affectedApps`） |
 | COLLECTION_NOT_GRANTED | 授权不覆盖该集合或操作（见 collectionId/permission）；按任务所需补授权，不必找管理员：Builder 用 appDataPolicyGet/appDataPolicyUpdate [添加](../../tier0-sdk-v2-uns/references/update.md#已有集合授权给-app)，或由有 App 数据管理权限的人在 App 设置 → 数据中添加 |
 | APP_PERMISSION_MISSING | 核对 App 的具体操作权限（data.missingPermission） |
@@ -74,7 +70,7 @@ updateMany/deleteMany 部分失败的 details 是累计结果（matchedCount、m
 | APP_QUOTA_EXCEEDED / INDEX_QUOTA_EXCEEDED | 查看 resource/限额；只保留必要的唯一键和 TTL 声明，平台自动索引会先让位；归档保留索引，不释放物理配额 |
 | COLLECTION_TOO_LARGE | 检查返回限额；旧墓碑恢复仍可能受限，当前归档不逐条重写记录 |
 
-权限问题与参数/Schema/连接问题分别处理，保留 code/reason/path，不把所有失败都归为权限不足。草稿面 / 发布面和共享表相关的 `data.reason`（上表 PREVIEW_* 、DEPLOYED_DRAFT_ACCESS_DENIED、COLLECTION_NOT_PUBLISHED、SCHEMA_REVISION_CHANGED、SHARED_* 等）直接作为 `DataError.code`，UNS 的顶层码在 `details.upstreamCode`；COLLECTION_NOT_GRANTED 等原有 reason 仍放在 `reason`，`code` 不变。历史集合按既有未撤销授权可只读，不必为读取自动恢复或补建。
+权限问题与参数/Schema/连接问题分别处理，保留 code/reason/path，不把所有失败都归为权限不足。当前线上为单数据面（预览与已发布 App 共用同一套 UNS 集合），不返回草稿面 / 发布面分面错误；为向后兼容保留的 `FACE_REASONS`（含共享表相关 `data.reason`）若由服务端返回，会直接作为 `DataError.code`、UNS 顶层码放在 `details.upstreamCode`，`COLLECTION_NOT_GRANTED` 等原有 reason 仍放在 `reason`，`code` 不变。历史集合按既有未撤销授权可只读，不必为读取自动恢复或补建。
 
 ## 平台代理模式的错误
 

@@ -7,20 +7,20 @@ description: 使用 @tier0/sdk-v2/data 在 App 服务端声明 App 关联的数�
 
 Collection（数据表）持久化业务记录。App 服务端使用 `@tier0/sdk-v2/data`；需要外部采集时另用 Source 和 Stream。
 
-每张数据表有草稿面和发布面：预览只读写草稿数据，已发布的 App 读写发布数据，两边互不影响。用哪一面由平台按 App Key 决定，SDK 不选面，代码里也不要区分。
+当前线上为单数据面架构：预览、本地开发与已发布的 App 共用同一套 UNS 集合，不存在草稿面 / 发布面分面。业务开发与调试时注意保护线上数据，避免在预览或本地清空、覆盖生产业务记录。
 
 ## 选择集合入口
 
 - App 用到的每张数据表都用 `defineCollection({alias,access,name,directoryPath,schema,...})` 声明，全部放进 `createDataClient({collections})`。首次访问自动 ensure 全部声明；无需手工初始化标记。
   - `access: 'readwrite'`（缺省）：alias 还没关联表时新建一张（同时关联给本 App 读写）；已关联时只做安全加宽。
   - `access: 'read'`：只读关联已有的表。ensure 只校验声明的字段被表结构满足，永不改表；不能写 `seed`、`indexes`（类型和运行时都拒绝），句柄的写方法在本地抛 `COLLECTION_READ_ONLY`（403），不发请求。只声明代码真正读的字段。
-- 声明不等于授权：App 能用哪张表、读还是读写，由 App 数据策略（`appDataPolicy`）里的关联决定，alias 取关联里的 alias，严禁硬编码 `collectionId`。Builder 关联已有表见 [已有数据表关联给 App](../tier0-sdk-v2-uns/references/update.md#已有集合授权给-app)。时序采样接口用 `await data.resolveCollectionId(devices)` 取当前面的物理 ID。
-- 只读声明还没关联到表（`unbound`）时，对它的调用抛 `COLLECTION_UNBOUND`（503），客户端最多每 30 s 重新检查一次；请用户在 App 设置 → 数据里关联已有表（导入时也可以选新建独立副本）。只读关联可由用户本人打开「预览看发布数据」，此时预览读发布面（仍然只读）。预览在任何授权下都不能写发布数据（`PREVIEW_PUBLISHED_WRITE_DENIED`）。
+- 声明不等于授权：App 能用哪张表、读还是读写，由 App 数据策略（`appDataPolicy`）里的关联决定，alias 取关联里的 alias，严禁硬编码 `collectionId`。Builder 关联已有表见 [已有数据表关联给 App](../tier0-sdk-v2-uns/references/update.md#已有集合授权给-app)。时序采样接口用 `await data.resolveCollectionId(devices)` 取物理集合 ID。
+- 只读声明还没关联到表（`unbound`）时，对它的调用抛 `COLLECTION_UNBOUND`（503），客户端最多每 30 s 重新检查一次；请用户在 App 设置 → 数据里关联已有表（导入时也可以选新建独立副本）。
 - 只有本 App 读写关联的表（独占）自动安全加宽；还有别的 App 读写关联的表（共享）要加宽时，ensure 返回 `needsConfirmation`：预览里对这个 alias 的调用抛 `SCHEMA_CONFIRMATION_REQUIRED`（409，`details` 带受影响 App 和 `requestId`），等用户在 Builder 确认卡片或 UNS 控制台确认后重试；已发布的 App 记日志，按原结构继续服务。其他 alias 不受影响。
 - 旧写法照常可用：没有 `access` 的声明就是读写；未声明的 `{alias}` 引用按 `/uns/app/context` 解析，未关联时抛 `EXTERNAL_COLLECTION_UNBOUND`（判断「未关联」时它和 `COLLECTION_UNBOUND` 都要认）；`{alias}` 与已声明的 alias 相同时直接得到那条声明；`{collectionId}` 只兼容存量代码。新代码一律声明。
 - 管理工作区目录、Schema 或一次性数据修复：使用 [原始 UNS 接口](../tier0-sdk-v2-uns/SKILL.md)。
 
-需要发现关联的表和有效权限时调用 `client.uns.dataAppContext({})`：每项带当前面的 `collectionId`，以及 `logicalId`（表的身份）、`face`、`permissionLevel`、`previewReadsPublished`；暂时用不了的关联列在 `unavailable`。`dataState:"uninitialized"` 是新 App 正常空态，不必等到 ready 才开发。明确停用策略或撤权不能当初始化失败自动恢复。
+需要发现关联的集合和有效权限时调用 `client.uns.dataAppContext({})`：每项带 `collectionId`、`alias`、`permissions`（或 `permissionLevel`）、Schema 与索引状态。`dataState:"uninitialized"` 是新 App 正常空态，不必等到 ready 才开发。明确停用策略或撤权不能当初始化失败自动恢复。
 
 ## 运行方式
 

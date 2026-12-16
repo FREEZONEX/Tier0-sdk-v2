@@ -56,7 +56,7 @@ TIER0_API_KEY=填入MCP签发的专用本地开发Key
 
 关键边界与约束：
 
-- **仅草稿数据可用**：专用本地开发 Key 是预览作用域凭据（`usage_type=local_dev`），仅放行本 App 的 `dataAppContext`、`ensure` 与草稿面记录/采样读写（`read` 权限且开启 `previewReadsPublished` 时可只读发布面）；发布面写、`schema:replace` / `archive` / `restore`、文件、成员、通知、Source 与 Stream 均由网关白名单拒绝（403 `local_dev_key_route_forbidden`）。工作区未开启 `app.env-split` 时服务端运行期直接返回 403 fail-closed。
+- **受控数据访问范围（单数据面）**：专用本地开发 Key（`usage_type=local_dev`）仅放行本 App 的 `dataAppContext`、`ensure` 与已授权集合的记录/采样读写；`schema:replace` / `archive` / `restore`、文件、成员、通知、Source 与 Stream 均由网关与操作白名单拒绝（403 `local_dev_key_route_forbidden`）。当前线上为单数据面架构，本地开发、预览与已发布 App 共用同一套 UNS 集合，本地写入直接作用于该 App 的集合数据，请勿在生产业务集合上执行破坏性调试。
 - **不要设置 `TIER0_RUNTIME`**（也不要写进 `.env` 或 `artifact.toml`）：`TIER0_RUNTIME` 仅由平台在预览与线上部署时注入。本地留空时，`@tier0/sdk-v2/data` 按 `NODE_ENV !== 'production'` 默认执行预览行为，且 `appTopic()` 会明确抛错，防止本地进程误连集群 MQTT。
 - **App 内 AI 能力本地不可用**：平台不会向本地环境分发真实工作区 LLM Key，依赖平台出站注入的 AI 调用（如脚手架 `tier0Model()`）在本地默认返回 503。
 - **严禁提交凭据**：保持 `.env` / `.env.local` 在 `.gitignore` 中，不要把任何 Key 或令牌提交进 git 仓库。
