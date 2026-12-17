@@ -38,6 +38,8 @@ export const FACE_REASONS = Object.freeze([
   'DRAFT_FACE_MIRRORED',
   'PERMISSION_LEVEL_UNSUPPORTED',
   'DRAFT_FACE_NOT_LINKABLE',
+  'PREVIEW_READS_PUBLISHED_UNSUPPORTED',
+  // Retired by Backend (replaced by PREVIEW_READS_PUBLISHED_UNSUPPORTED); kept for older servers.
   'PREVIEW_READS_PUBLISHED_REQUIRES_READ',
   'PREVIEW_READS_PUBLISHED_REQUIRES_USER',
   'APP_LINK_LIMIT_EXCEEDED',
@@ -164,7 +166,9 @@ const CODE_HINTS: Record<string, string> = {
   PREVIEW_PUBLISHED_WRITE_DENIED:
     'Preview only writes draft data; published data cannot be written from Preview under any grant. Publish the App to write published data.',
   PREVIEW_PUBLISHED_READ_DENIED:
-    'Preview reads published data only for a read link with "preview reads published data" turned on by the user in App settings → Data.',
+    'Preview and draft runtimes only read and write draft data; published data cannot be read from Preview. Switch to published data (read-only) in the Builder data panel or view it in Data.',
+  PREVIEW_READS_PUBLISHED_UNSUPPORTED:
+    'previewReadsPublished has been retired; Preview and draft runtimes only read and write draft data. Switch to published data (read-only) in the Builder data panel or view it in Data.',
   DEPLOYED_DRAFT_ACCESS_DENIED: 'The published App only uses published data; draft data belongs to Preview.',
   COLLECTION_NOT_PUBLISHED: 'This table has no published data yet; publishing the App publishes its structure.',
   SHARED_SCHEMA_CHANGE_REQUIRES_USER:

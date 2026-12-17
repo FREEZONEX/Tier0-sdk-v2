@@ -51,4 +51,4 @@ export async function grantRead(appId: string, collectionId: string, intentKey: 
 
 该示例把目标表关联为只读；需要写入时改成 `permissionLevel: 'readwrite'`。changes 与全量 collections 二选一，不能把增量当全量覆盖。revision 为 0（包括 bigint 的 0n）表示尚未创建策略，即使 get 返回 disabled，也以 active 初始化；已有 disabled 策略停止关联，不顺便启用。已有 active 策略继续使用当前状态。版本冲突重读重算，unknown 先核对。
 
-检查 committed，再用真实 App context 与运行时请求确认所需数据可用。管理身份能读到不代表 App 能读；授权下个请求生效，不需重新发布。关联的是原来那张表（`collectionId` 填发布面 ID），不复制数据；关联档位只有 `read` 和 `readwrite`。预览用自己的草稿面，草稿面在首次预览访问时按表的当前结构建出。「预览看发布数据」（`previewReadsPublished`）只能配 `read`，只能由用户本人会话打开。
+检查 committed，再用真实 App context 与运行时请求确认所需数据可用。管理身份能读到不代表 App 能读；授权下个请求生效，不需重新发布。关联的是原来那张表（`collectionId` 填发布面 ID），不复制数据；关联档位只有 `read` 和 `readwrite`。预览与草稿态始终只使用草稿面（草稿面在首次预览访问时按表的当前结构建出），不能读取或写入发布数据；`previewReadsPublished` 已下线（响应中向后兼容保留且恒为 `false`，写入传 `true` 返回 422 `PREVIEW_READS_PUBLISHED_UNSUPPORTED`），查看发布数据请在 Builder 数据面板切换至发布数据只读查看或在 Data 中查看。

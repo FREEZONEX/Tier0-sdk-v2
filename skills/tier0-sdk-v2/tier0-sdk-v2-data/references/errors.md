@@ -61,7 +61,8 @@ updateMany/deleteMany 部分失败的 details 是累计结果（matchedCount、m
 | SCHEMA_CONFIRMATION_REQUIRED | 预览里共享表的加宽等用户确认（409，`details.requestId/revision/changes/affectedApps`）；请用户在确认卡片或 UNS 控制台确认后重试，不要改名绕开 |
 | COLLECTION_SCHEMA_INCOMPATIBLE | 预览里只读声明与关联表结构不符（409，`details.missingPaths/typeConflicts`）；只声明表里有的字段，或请用户关联别的表 |
 | PREVIEW_PUBLISHED_WRITE_DENIED | 预览在任何授权下都不能写发布数据（403，`details.upstreamCode=FORBIDDEN`）；只在发布后的 App 写 |
-| PREVIEW_PUBLISHED_READ_DENIED | 预览读发布面需要只读关联且用户打开了「预览看发布数据」（403） |
+| PREVIEW_PUBLISHED_READ_DENIED | 预览与草稿态仅允许读写草稿数据，不能读取发布数据（403，`details.upstreamCode=FORBIDDEN`）；请在 Builder 数据面板切换至发布数据只读查看或在 Data 中查看 |
+| PREVIEW_READS_PUBLISHED_UNSUPPORTED | `previewReadsPublished` 已下线，禁止显式设为 `true`（422，`details.upstreamCode=INVALID_REQUEST`）；预览与草稿态始终只使用草稿数据 |
 | DEPLOYED_DRAFT_ACCESS_DENIED | 已发布 App 碰到草稿面（403）；不要把预览拿到的 ID 写死进代码 |
 | COLLECTION_NOT_PUBLISHED | 表还没有发布面数据（409）；发布 App 时平台激活发布面 |
 | SHARED_SCHEMA_CHANGE_REQUIRES_USER | 共享表的 schema:replace / 归档 / 恢复只能由用户做（403，`details.affectedApps`） |
