@@ -46,7 +46,11 @@ it('preserves the atomic addition and follows subsequent input provenance', () =
     }
     expect(hash(bytes), path).toBe(expected);
     if (path.endsWith('.go')) {
-      const reverted = bytes.toString().split('\n').filter(line => !line.includes('{Name: "recordUpdateManyAtomic"')).join('\n');
+      const laterNames = provenance.schemaUpdates.slice(position + 1)
+        .filter((item: any) => item.inputs?.[path])
+        .flatMap((item: any) => item.operations ?? []);
+      const added = ['recordUpdateManyAtomic', ...laterNames];
+      const reverted = bytes.toString().split('\n').filter(line => !added.some(name => line.includes(`{Name: "${name}"`))).join('\n');
       expect(hash(reverted), path).toBe(input.baseSHA256);
     } else {
       const value = JSON.parse(bytes.toString()), schemas = value.schemas ?? value.components.schemas;

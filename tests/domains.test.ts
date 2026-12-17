@@ -32,6 +32,11 @@ describe('Source, Stream and UNS domain clients', () => {
     const expected = Object.keys(UNS_V2_OPERATIONS).filter(name => !NOT_IN_FACADES.includes(name)).filter(name => domain === 'uns'
       ? !/^(source|stream|control)/.test(name) : name.startsWith(domain) && !name.startsWith('streamRequest'));
     const actual = functions(client);
+    if ('subscribeSamples' in client) {
+      expect(domain).toBe('uns');
+      expect(typeof client.subscribeSamples).toBe('function');
+      actual.splice(actual.indexOf(client.subscribeSamples), 1);
+    }
     expect(actual).toHaveLength(expected.length);
     expect(new Set(actual)).toEqual(new Set(expected.map(name => raw[name as UnsV2OperationName])));
     expect(Object.isFrozen(client)).toBe(true);

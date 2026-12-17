@@ -370,8 +370,8 @@ describe('UNS v2 localhost HTTP fixture', () => {
     expect(UNS_V2_CONTRACT_PROVENANCE.revision).toBe('07ef8cd30a5465a98c8e6ee0892d02360aee8761');
     expect(UNS_V2_CONTRACT_PROVENANCE.cloudRevision).toBe(UNS_V2_CONTRACT_PROVENANCE.revision);
     expect(UNS_V2_CONTRACT_PROVENANCE.sourceDerivedContractSHA256).toBe(UNS_V2_CONTRACT_PROVENANCE.hashes.contract);
-    expect(UNS_V2_CONTRACT_PROVENANCE.publicOperationCount).toBe(92);
-    expect(UNS_V2_CONTRACT_PROVENANCE.manifestOperationCount).toBe(100);
+    expect(UNS_V2_CONTRACT_PROVENANCE.publicOperationCount).toBe(97);
+    expect(UNS_V2_CONTRACT_PROVENANCE.manifestOperationCount).toBe(106);
     expect(received.slice(start)).toHaveLength(1);
   });
 
@@ -1111,5 +1111,60 @@ describe('records:subscribe over the isolated HTTP transport', () => {
     }
     expect(added.length).toBeGreaterThan(0);
     expect(added.every(listener => removed.includes(listener))).toBe(true);
+  });
+});
+
+
+describe('samples:subscribe over the isolated HTTP transport', () => {
+  it('streams requested points with exact Sample values and stops after reset', async () => {
+    const start = received.length;
+    respond = (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('event: snapshot\ndata: {"state":"missing","collectionId":"machines","recordId":"b","freshness":"unknown"}\n\n');
+      res.write('event: change\ndata: {"collectionId":"machines","recordId":"a","data":{"counter":9007199254740993},"time":1700000000000,"receivedAt":1700000000100,"quality":"Good","freshness":"fresh","streamEpoch":"epoch","sequence":"7"}\n\n');
+      res.write('event: reset\ndata: {"reason":"AUTHORIZATION_LOST","retryable":false}\n\n');
+      res.end('event: heartbeat\ndata: {}\n\n');
+    };
+    const events = [];
+    for await (const event of client().uns.subscribeSamples({ collectionId: 'machines', recordIds: ['a', 'b'], freshnessMs: 1000 })) events.push(event);
+    expect(events).toHaveLength(3);
+    expect(events[0]).toEqual({ type: 'snapshot', state: 'missing', collectionId: 'machines', recordId: 'b', freshness: 'unknown' });
+    expect(events[1]).toMatchObject({ type: 'change', recordId: 'a', quality: 'Good', freshness: 'fresh', sequence: '7' });
+    if (events[1].type !== 'change') throw new Error('expected change');
+    expect(events[1].data.counter).toBeInstanceOf(UnsV2RawNumber);
+    expect(String(events[1].data.counter)).toBe('9007199254740993');
+    expect(events[2]).toEqual({ type: 'reset', reason: 'AUTHORIZATION_LOST', retryable: false });
+    expect(received[start].path).toBe('/openapi/v2/uns/samples:subscribe?collectionId=machines&recordIds=a&recordIds=b&freshnessMs=1000');
+    expect(received[start].headers['x-api-key']).toBe('workspace-bound-key');
+    expect(received[start].headers['last-event-id']).toBeUndefined();
+  });
+
+  it('accepts managed subscriptions and reports the server retry decision', async () => {
+    const start = received.length;
+    respond = (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end('event: reset\ndata: {"reason":"STREAM_EXPIRED","retryable":true}\n\n');
+    };
+    const events = [];
+    for await (const event of rawClient().subscribeSamples({ subscriptionId: 'sub-1', includeSnapshot: false })) events.push(event);
+    expect(events).toEqual([{ type: 'reset', reason: 'STREAM_EXPIRED', retryable: true }]);
+    expect(received[start].path).toBe('/openapi/v2/uns/samples:subscribe?subscriptionId=sub-1&includeSnapshot=false');
+  });
+
+  it('rejects malformed, out-of-scope and invalid requests', async () => {
+    const start = received.length;
+    await expect(rawClient().subscribeSamples({ collectionId: 'c', recordIds: ['a', 'a'] }).next()).rejects.toThrow(/distinct/);
+    await expect(rawClient().subscribeSamples({ collectionId: 'c', recordIds: ['a'], freshnessMs: 0 }).next()).rejects.toThrow(/freshnessMs/);
+    expect(received.length).toBe(start);
+    respond = (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end('event: reset\ndata: {"reason":"AUTHORIZATION_LOST"}\n\n');
+    };
+    await expect(rawClient().subscribeSamples({ subscriptionId: 'sub-1' }).next()).rejects.toMatchObject({ code: 'UNS_V2_PROTOCOL_ERROR' });
+    respond = (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end('event: snapshot\ndata: {"state":"missing","collectionId":"other","recordId":"a","freshness":"unknown"}\n\n');
+    };
+    await expect(rawClient().subscribeSamples({ collectionId: 'c', recordIds: ['a'] }).next()).rejects.toMatchObject({ code: 'UNS_V2_PROTOCOL_ERROR', retry: { safe: false } });
   });
 });
