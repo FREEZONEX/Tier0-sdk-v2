@@ -38,7 +38,7 @@ Desktop 属于 web，不存在 desktop 渠道；`dingtalk`、`wecom` 暂未开�
 
 ## 返回与失败
 
-send 返回直接对象 {messageId,status,createdAt}，get 返回直接状态对象，没有 data 外层。accepted 表示受理，sent 表示已发送，不是用户已读；failed 检查 errorCode/message。
+send 返回直接对象 {messageId,status,createdAt}，get 返回直接状态对象，没有 data 外层。顶层 accepted 表示受理，顶层 sent 表示站内信已创建，不代表办公渠道处理完成；按 channels 逐项检查 status、errorCode 与 attemptCount。办公渠道 pending 可稍后查询，accepted 是服务商受理，不是用户实收或已读；failed 检查 errorCode/message。
 
 ApiError 提供 status/errorCode/msg。未知结果先对账；已有 messageId 按 ID 查，没有按 idempotencyKey 查询的 SDK 入口。HTTP SDK 不自动重试。
 

@@ -89,9 +89,20 @@ describe('new architecture v1 on a real HTTP fixture', () => {
     const receipt = await sdk().notifications.get({ messageId: '99' });
     expect(receipt.channels?.[0]).toMatchObject({ channel: 'feishu', status: 'accepted', attemptCount: 2 });
   });
+  it('keeps default web/mobile channels without auto-adding feishu even when feishu card is provided', async () => {
+    respond = res => json(res, { messageId: '100', status: 'accepted', createdAt: '2026-12-22T08:00:00Z' });
+    await sdk().notifications.send({
+      recipientUserId: '1', type: 'inbox', title: '待维修', content: '站内详细正文',
+      idempotencyKey: 'order-100-default',
+      feishu: { summary: '安全摘要', recordPath: '/orders/100' },
+    });
+    expect(JSON.parse(received[0].body).channels).toEqual(['web', 'mobile']);
+  });
   it('rejects Desktop-only channels and invalid feishu card shapes before network access', async () => {
     await expect(sdk().notifications.send({ channels: ['desktop'] } as never)).rejects.toThrow('channels');
-    await expect(sdk().notifications.send({ channels: ['feishu'], feishu: 'bad' } as never)).rejects.toThrow('feishu');
+    for (const badFeishu of ['bad', null, []]) {
+      await expect(sdk().notifications.send({ channels: ['feishu'], feishu: badFeishu } as never)).rejects.toThrow('feishu');
+    }
     expect(received).toHaveLength(0);
   });
   it('routes agent and workspace members through generated contracts', async () => {
