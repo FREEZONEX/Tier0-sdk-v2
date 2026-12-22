@@ -4,7 +4,7 @@
   "inputs": {
     "contracts/openapi-v2.source.json": {
       "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
-      "sha256": "8b07ea3096f7b9cc6ad6e2b0be08f55eefc8f1106cd951734b9f1257c2fd3dce"
+      "sha256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180"
     },
     "contracts/uns-v2/contract.json": {
       "path": "service/unssvr/internal/domain/unsv2/contract_generated.go#ContractJSON",
@@ -713,6 +713,25 @@
           "sourceSHA256": "9d606636643d7c95874debd2f05ae5af66f7184ccc26f69d41bdcf982cac8455",
           "baseSHA256": "23c72c6ebe10e2f63fa6a25862234811c345241703a999866d3ea61c80953571",
           "resultSHA256": "8b07ea3096f7b9cc6ad6e2b0be08f55eefc8f1106cd951734b9f1257c2fd3dce"
+        }
+      }
+    },
+    {
+      "scope": "office-notification-feishu",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "ffc067fdf5392aa7a36230b51e81bc0b402fe5be",
+      "sourceKind": "committed",
+      "schemas": [
+        "PlatformSendNotificationReq",
+        "PlatformNotificationFeishuCard",
+        "PlatformNotificationChannelResult"
+      ],
+      "inputs": {
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "6038cd9a3b1c33bf4be4e2a1a0164d13d0b5a3ac601bf7bc72796628b0cc1b5a",
+          "baseSHA256": "8b07ea3096f7b9cc6ad6e2b0be08f55eefc8f1106cd951734b9f1257c2fd3dce",
+          "resultSHA256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180"
         }
       }
     }

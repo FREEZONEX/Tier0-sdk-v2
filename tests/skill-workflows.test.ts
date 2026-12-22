@@ -728,6 +728,35 @@ describe('Skill examples over localhost HTTP (not a live Tier0 deployment)', () 
     finished();
   });
 
+  it('sends the Feishu business work-order example with explicit channel, safe summary and relative recordPath', async () => {
+    vi.stubEnv('TIER0_APP_ID', 'da6aa4b6-1a8f-43b7-86ed-73818fe22550');
+    steps = [
+      { path: '/openapi/v2/notifications/send', check: body => {
+        expect(body).toMatchObject({
+          recipientUserId: '9007199254740993',
+          type: 'inbox',
+          idempotencyKey: 'order-18-assigned',
+          channels: ['web', 'mobile', 'feishu'],
+          sender: { type: 'app', id: 'da6aa4b6-1a8f-43b7-86ed-73818fe22550' },
+          feishu: {
+            title: '待维修',
+            summary: '包装机 03 报修单 WX-018 已分派给你，请及时处理。',
+            buttonText: '查看工单',
+            recordPath: '/orders/WX-018',
+          },
+        });
+        expect(body).not.toHaveProperty('mode');
+      }, raw: JSON.stringify({ messageId: '9007199254740998', status: 'accepted', createdAt: '2026-12-22T08:00:00Z' }) },
+    ];
+    try {
+      const sent = await example('notifications', 'send', 1).sendFeishuWorkOrder(
+        '9007199254740993', 'WX-018', 'order-18-assigned', client);
+      expect(sent.messageId).toBe('9007199254740998');
+      expect(calls).toHaveLength(1);
+      finished();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('keeps unnamed member IDs internal instead of using them as display labels', async () => {
     steps = [{ path: '/openapi/v2/platform/getMembers', check: body => expect(body.statuses).toEqual(['active']),
       data: { list: [{ userId: '9007199254740993', status: 'active', roles: [], updatedAt: '2026-10-22T00:00:00Z' }],

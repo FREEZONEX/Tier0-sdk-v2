@@ -1019,10 +1019,11 @@ export interface components {
             postUrl: string;
         };
         SendNotificationReq: {
-            /** @description Explicit channels: web, mobile, feishu, dingtalk, wecom. Omitted or empty means inbox only. Office delivery requires configured channels, an available installation and an enabled recipient binding; store applications are restricted to the China site. */
+            /** @description Explicit channels: web, mobile, feishu, dingtalk, wecom. Omitted or empty means inbox only; dingtalk and wecom are not yet available. */
             channels?: ("web" | "mobile" | "feishu" | "dingtalk" | "wecom")[];
             /** @description 纯文本，含 HTML 标签会被拒绝（400） */
             content: string;
+            feishu?: components["schemas"]["NotificationFeishuCard"];
             idempotencyKey: string;
             link?: string;
             /** @description 已废弃（2026-11-04）：test/live 由平台按 API Key 与 sender.type 判定，传入值不生效（仅未区分预览/部署的存量 App 凭证过渡期沿用）。test 消息只出现在该 App 的 Building 预览铃铛，不进消息中心，也不做终端推送 */
@@ -1034,6 +1035,16 @@ export interface components {
             /** @description 纯文本，含 HTML 标签会被拒绝（400） */
             title: string;
             type: string;
+        };
+        NotificationFeishuCard: {
+            /** @description Optional primary action button label; defaults to the standard view-details label, max 20 characters */
+            buttonText?: string;
+            /** @description Relative target record path inside the app, starting with a single "/", 1-300 characters */
+            recordPath: string;
+            /** @description Safe Feishu card summary (1-200 characters); plain text without HTML, external URLs, or sensitive fields */
+            summary: string;
+            /** @description Optional Feishu card title; defaults to request title, max 50 characters */
+            title?: string;
         };
         NotificationSender: {
             /** @description app 必填=appId（agent-platform UUID）；other 可选；system 可选；字符集 [0-9a-zA-Z-]{1,128} */
@@ -1082,6 +1093,8 @@ export interface components {
             type: string;
         };
         NotificationChannelResult: {
+            /** @description Delivery attempt count for external notification channels such as feishu */
+            attemptCount?: number | bigint;
             channel: string;
             errorCode?: string;
             message?: string;
