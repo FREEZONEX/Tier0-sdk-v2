@@ -1,6 +1,6 @@
 ---
 name: tier0-sdk-v2-notifications
-description: 使用 @tier0/sdk-v2 发送和查询 Tier0 站内通知、Web/Desktop 提醒及 Mobile 推送，解析收件人，处理发送者、渠道、业务幂等与投递状态。
+description: 使用 @tier0/sdk-v2 发送和查询 Tier0 站内通知、Web/Desktop 和 Mobile 提醒，以及国内站飞书工作空间业务卡片提醒，解析收件人，处理发送者、渠道、外发安全摘要、业务幂等与投递状态。
 ---
 
 # 通知
@@ -26,12 +26,15 @@ description: 使用 @tier0/sdk-v2 发送和查询 Tier0 站内通知、Web/Deskt
 
 | channels | 提醒范围 |
 | --- | --- |
-| 省略 | SDK 默认 web + mobile |
+| 省略 | SDK 默认 web + mobile（绝不自动追加 feishu） |
 | ['web'] | Web/Desktop |
 | ['mobile'] | 手机 |
+| ['feishu'] 或组合（如 ['web', 'mobile', 'feishu']） | 国内站有效付费工作空间（Base/Growth/Scale）内的已发布应用显式发送飞书个人业务卡片 |
 | [] | 只建站内信 |
 
-Desktop 属于 web，不存在 desktop 渠道。显式单渠道不补齐，重复项会去重。SDK 默认和裸后端省略参数的行为不同，不混用。
+Desktop 属于 web，不存在 desktop 渠道；`dingtalk`、`wecom` 暂未开放，海外站请求办公渠道会被拒绝。显式单渠道不补齐，重复项会去重。SDK 默认和裸后端省略参数的行为不同，不混用。
+
+使用 `feishu` 时必须显式传入 `feishu` 对象：`summary`（1–200 字符可外发安全摘要，禁止 HTML、外链和敏感信息，禁止照搬完整站内正文 `content` 兜底）与 `recordPath`（来源应用内相对路径，单 `/` 开头，1–300 字符），可选 `title`（≤50 字符）和 `buttonText`（≤20 字符）。Preview、Trial 试用空间、未关联飞书企业或成员未开启提醒时，平台跳过飞书但不影响站内信。
 
 ## 返回与失败
 

@@ -231,7 +231,7 @@ import { getCurrentAppId } from '@tier0/sdk-v2';
 
 await tier0.notifications.send({
   recipientUserId: '目标用户ID',
-  type: 'business',
+  type: 'inbox',
   title: '工单已完成',
   content: '请查看处理结果。',
   idempotencyKey: 'work-order-123-completed',
@@ -239,7 +239,9 @@ await tier0.notifications.send({
 });
 ```
 
-不传 `channels` 时发送 `['web', 'mobile']`；`web` 包含 Web 与 Desktop；`[]` 只创建站内信。重复值去重，显式单渠道不补齐，不接受 `desktop`。App 身份读取平台注入的真实 `APP_ID`，不依赖 Folder 或 project。
+SDK 省略 `channels` 时仍发送 `['web', 'mobile']`，不会自动追加办公渠道；`web` 包含 Web 与 Desktop；`[]` 只创建站内信。重复值去重，显式单渠道不补齐，不接受 `desktop`。App 身份读取平台注入的真实 `APP_ID`，不依赖 Folder 或 project。
+
+国内站有效付费工作空间（Base/Growth/Scale）内的已发布应用可显式选择 `feishu` 并传入 `feishu: { summary, recordPath, title?, buttonText? }` 发送飞书个人业务卡片（`summary` 为脱敏安全摘要、禁止照搬完整站内正文；`recordPath` 为来源应用内相对路径）。`dingtalk`、`wecom` 暂未开放；海外站请求办公渠道会被整单拒绝。查询回执时按 `channels[].status` 与 `channels[].attemptCount` 判断飞书受理状态，渠道 `accepted` 不代表用户已读。
 
 ## 文件
 

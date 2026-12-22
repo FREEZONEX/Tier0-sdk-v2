@@ -49,6 +49,7 @@ export class TransportError extends ApiError {
   }
 }
 const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+const notificationChannels = { web: true, mobile: true, feishu: true, dingtalk: true, wecom: true } as const;
 /** `sbx_proxy_*` of an answer the node proxy produced itself (design 21.28). */
 const proxyCode = (value: unknown) =>
   record(value) && typeof value.code === 'string' && /^sbx_proxy_[a-z_]+$/.test(value.code) ? value.code : undefined;
@@ -288,7 +289,12 @@ export class HttpClient {
     if (path === '/openapi/v2/notifications/send') {
       if (!record(body)) throw new TypeError('Notification body must be an object');
       const channels = body.channels ?? ['web', 'mobile'];
-      if (!Array.isArray(channels) || channels.some(c => c !== 'web' && c !== 'mobile')) throw new TypeError('Notification channels must be web or mobile');
+      if (!Array.isArray(channels) || channels.some(c => typeof c !== 'string' || !Object.hasOwn(notificationChannels, c))) {
+        throw new TypeError(`Notification channels must be one of: ${Object.keys(notificationChannels).join(', ')}`);
+      }
+      if (body.feishu !== undefined && !record(body.feishu)) {
+        throw new TypeError('Notification feishu card must be an object');
+      }
       body = { ...body, channels: [...new Set(channels)] };
     }
     if (path === '/openapi/v2/apps/access-members/list' && record(body) && body.scope === undefined) {
