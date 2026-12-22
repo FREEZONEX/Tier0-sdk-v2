@@ -10,9 +10,10 @@
 | content | string | 是 | 1–800 字符 |
 | idempotencyKey | string | 是 | 最多 128 字符；同一次业务事件固定 |
 | mode | test/live | 否 | 已废弃，不传；平台按来源判定 |
-| channels | array | 否 | SDK 默认 web + mobile；[] 仅站内信 |
+| channels | array | 否 | SDK 省略补 web+mobile（不追加 feishu）；[] 仅站内信；国内站可显式选 feishu |
 | sender | object | 否 | app/other；system 仅平台内部服务 Key |
 | link | string | 否 | https:// 或单斜杠开头，最多 500 字符 |
+| feishu | object | 否 | 选 feishu 时提供：`{ summary, recordPath, title?, buttonText? }` |
 
 ## 完整 App 示例
 
@@ -42,16 +43,43 @@ other 发送者应给人读名称，如 `{type:'other',name:'库存同步服务'
 
 | channels | 提醒范围 |
 | --- | --- |
-| 省略 | SDK 显式发送 web + mobile；办公渠道需另外指定 |
+| 省略 | SDK 显式发送 web+mobile（不追加办公渠道） |
 | ['web'] | Web/Desktop |
 | ['mobile'] | 手机 |
-| ['feishu']、['dingtalk']、['wecom'] | 飞书、钉钉、企业微信个人通知，仅国内站；按用户意图显式选择，可组合 |
+| ['feishu'] 或与 web/mobile 组合 | 国内站有效 Base/Growth/Scale 空间已发布应用显式发送飞书个人业务卡片 |
 | [] | 只建站内信 |
 | 重复项 | SDK 去重 |
 
-没有 desktop 渠道。直接调 OpenAPI 时，省略和 `[]` 都只建站内信；通过 SDK 要求静默时请传 `[]`（不要将 SDK 默认值与裸后端省略渠道的静默语义混淆）。mode 由平台判定：预览和沙箱发出的是 test，只进该 App 的预览铃铛；已发布的 App 发出的是 live。test 也是真实消息，不是 dryRun。
+没有 desktop 渠道；`dingtalk`、`wecom` 暂未开放，海外站请求办公渠道会整单拒绝（400）。不要将 SDK 默认值与裸后端省略渠道的静默语义混淆。mode 由平台判定：预览和沙箱发出的是 test，只进该 App 的预览铃铛，不发飞书；已发布的 App 发出的是 live。test 也是真实消息，不是 dryRun。
 
-例如只发飞书和企微时传 `channels: ['feishu', 'wecom']`，不会补发 Web、手机或钉钉。来源空间订阅、企业应用安装必须有效，收件人必须仍是该空间成员并已在 SaaS 中绑定对应账号；SDK 不代为安装或绑定。海外站只要请求含办公渠道就整单拒绝，不自动降级。
+## 国内站飞书业务卡片示例
+
+仅国内站有效付费空间（Base/Growth/Scale）内已发布应用可外发飞书业务卡片。`feishu.summary` 必须提供脱敏后的可外发摘要（1–200 字符纯文本，禁止 HTML、外部 URL 和手机号/邮箱/身份证/密钥等敏感字段，不能直接拷贝完整站内 `content` 兜底）；`feishu.recordPath` 必须是当前应用内相对路径（单 `/` 开头，1–300 字符，不含 `//`、`..`、`\` 或敏感 query/fragment）。
+
+```ts
+import { createClient, getCurrentAppId, type Tier0Client } from '@tier0/sdk-v2';
+
+export async function sendFeishuWorkOrder(
+  recipientUserId: string, orderNo: string, intentKey: string,
+  client: Tier0Client = createClient(),
+) {
+  return client.notifications.send({
+    recipientUserId,
+    type: 'inbox',
+    title: '包装机待维修',
+    content: '产线巡检上报包装机 03 异常，请在操作台查看详细报修单 ' + orderNo + '。',
+    idempotencyKey: intentKey,
+    channels: ['web', 'mobile', 'feishu'],
+    sender: { type: 'app', id: getCurrentAppId() },
+    feishu: {
+      title: '待维修',
+      summary: '包装机 03 报修单 ' + orderNo + ' 已分派给你，请及时处理。',
+      buttonText: '查看工单',
+      recordPath: '/orders/' + orderNo,
+    },
+  });
+}
+```
 
 同键同内容用于重放原意图；同键改内容产生冲突。新事件/不同收件人使用不同键。SDK 不自动重试，结果未知先对账；已有 messageId 用 get，没有按意图键查询的 SDK 方法。
 

@@ -8,7 +8,7 @@
 | status | string | accepted / sent / failed |
 | createdAt / completedAt | string | ISO 时间，completedAt 可省略 |
 | errorCode / message | string | 失败原因，可省略 |
-| channels | array | 每项按 channel、platform 查看 status、errorCode、message；飞书、钉钉、企微分别使用 feishu、dingtalk、wecom |
+| channels | array | 每项按 channel、platform 查看 status、errorCode、message、attemptCount（外部渠道投递尝试次数）；飞书、钉钉、企微分别使用 feishu、dingtalk、wecom |
 
 ```ts
 import { createClient, type Tier0Client } from '@tier0/sdk-v2';

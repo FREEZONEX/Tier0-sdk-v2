@@ -36092,6 +36092,10 @@
       },
       "PlatformNotificationChannelResult": {
         "properties": {
+          "attemptCount": {
+            "description": "Delivery attempt count for external notification channels such as feishu",
+            "type": "integer"
+          },
           "channel": {
             "type": "string"
           },
@@ -36440,7 +36444,7 @@
       "PlatformSendNotificationReq": {
         "properties": {
           "channels": {
-            "description": "Explicit channels: web, mobile, feishu, dingtalk, wecom. Omitted or empty means inbox only. Office delivery requires configured channels, an available installation and an enabled recipient binding; store applications are restricted to the China site.",
+            "description": "Explicit channels: web, mobile, feishu, dingtalk, wecom. Omitted or empty means inbox only; dingtalk and wecom are not yet available.",
             "items": {
               "type": "string",
               "enum": [
@@ -36456,6 +36460,9 @@
           "content": {
             "description": "纯文本，含 HTML 标签会被拒绝（400）",
             "type": "string"
+          },
+          "feishu": {
+            "$ref": "#/components/schemas/PlatformNotificationFeishuCard"
           },
           "idempotencyKey": {
             "type": "string"
@@ -38242,6 +38249,31 @@
           "maxIds"
         ],
         "description": "前两项按顺序读取完整 Record ID 页和探测空结果，后续 aggregate 可在 $match 字段的 $in 里使用单元素列表 [\"$batch.recordIds\"]。ID 来源必须是空筛选且 limit=maxIds 的 find，空探测必须是 limit=1 且仅投影 _id 的 ID 前缀查找。仅当 ID 数在 minIds–maxIds 且探测证明为空时，绑定同一快照中的 ID。"
+      },
+      "PlatformNotificationFeishuCard": {
+        "properties": {
+          "buttonText": {
+            "description": "Optional primary action button label; defaults to the standard view-details label, max 20 characters",
+            "type": "string"
+          },
+          "recordPath": {
+            "description": "Relative target record path inside the app, starting with a single \"/\", 1-300 characters",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Safe Feishu card summary (1-200 characters); plain text without HTML, external URLs, or sensitive fields",
+            "type": "string"
+          },
+          "title": {
+            "description": "Optional Feishu card title; defaults to request title, max 50 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "recordPath"
+        ],
+        "type": "object"
       }
     }
   },

@@ -2832,7 +2832,7 @@
       "SendNotificationReq": {
         "properties": {
           "channels": {
-            "description": "Explicit channels: web, mobile, feishu, dingtalk, wecom. Omitted or empty means inbox only. Office delivery requires configured channels, an available installation and an enabled recipient binding; store applications are restricted to the China site.",
+            "description": "Explicit channels: web, mobile, feishu, dingtalk, wecom. Omitted or empty means inbox only; dingtalk and wecom are not yet available.",
             "items": {
               "type": "string",
               "enum": [
@@ -2848,6 +2848,9 @@
           "content": {
             "description": "纯文本，含 HTML 标签会被拒绝（400）",
             "type": "string"
+          },
+          "feishu": {
+            "$ref": "#/components/schemas/NotificationFeishuCard"
           },
           "idempotencyKey": {
             "type": "string"
@@ -2883,6 +2886,31 @@
           "title",
           "content",
           "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "NotificationFeishuCard": {
+        "properties": {
+          "buttonText": {
+            "description": "Optional primary action button label; defaults to the standard view-details label, max 20 characters",
+            "type": "string"
+          },
+          "recordPath": {
+            "description": "Relative target record path inside the app, starting with a single \"/\", 1-300 characters",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Safe Feishu card summary (1-200 characters); plain text without HTML, external URLs, or sensitive fields",
+            "type": "string"
+          },
+          "title": {
+            "description": "Optional Feishu card title; defaults to request title, max 50 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "recordPath"
         ],
         "type": "object"
       },
@@ -3020,6 +3048,10 @@
       },
       "NotificationChannelResult": {
         "properties": {
+          "attemptCount": {
+            "description": "Delivery attempt count for external notification channels such as feishu",
+            "type": "integer"
+          },
           "channel": {
             "type": "string"
           },

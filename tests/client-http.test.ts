@@ -49,17 +49,18 @@ describe('new architecture v1 on a real HTTP fixture', () => {
     await expect(sdk().notifications.get({ messageId: '1' })).rejects.toMatchObject({ status: 403, errorCode: 'NOTIFICATION_NOT_ALLOWED' });
   });
   it('does not fall back to web when the site rejects a mixed office notification', async () => {
-    respond = res => json(res, { errorCode: 'INVALID_REQUEST', message: 'office notifications unavailable at this site' }, 400);
+    respond = res => json(res, { errorCode: 'INVALID_REQUEST', message: 'office notifications unavailable' }, 400);
     await expect(sdk().notifications.send({
       recipientUserId: '1', type: 'inbox', title: 'Task', content: 'Done',
       idempotencyKey: 'event-1', channels: ['web', 'feishu'],
+      feishu: { summary: 'Order WX-1 assigned', recordPath: '/orders/WX-1' },
     })).rejects.toMatchObject({ status: 400, errorCode: 'INVALID_REQUEST' });
     expect(received.map(request => JSON.parse(request.body).channels)).toEqual([['web', 'feishu']]);
   });
   it.each<[components['schemas']['SendNotificationReq']['channels'], string[]]>([
     [undefined, ['web', 'mobile']], [[], []], [['web'], ['web']], [['mobile', 'mobile'], ['mobile']],
     [['feishu'], ['feishu']], [['dingtalk'], ['dingtalk']], [['wecom'], ['wecom']],
-    [['wecom', 'web', 'dingtalk', 'wecom', 'feishu'], ['wecom', 'web', 'dingtalk', 'feishu']],
+    [['feishu', 'web', 'feishu', 'mobile'], ['feishu', 'web', 'mobile']],
   ])('normalizes notification channels %j', async (channels, expected) => {
     respond = res => json(res, { messageId: '1', status: 'accepted', createdAt: 'now' });
     const body = { recipientUserId: '1', title: 'Task', content: 'Hello', type: 'inbox', idempotencyKey: 'intent-1', channels };
@@ -68,8 +69,29 @@ describe('new architecture v1 on a real HTTP fixture', () => {
     expect(JSON.parse(received[0].body).channels).toEqual(expected);
     expect(body.channels).toEqual(channels);
   });
-  it('rejects Desktop-only channels before network access', async () => {
+  it('forwards explicit feishu card payload and decodes channel attemptCount on get', async () => {
+    respond = (res, req) => {
+      if (req.url === '/openapi/v2/notifications/send') {
+        json(res, { messageId: '99', status: 'accepted', createdAt: '2026-12-22T08:00:00Z' });
+        return;
+      }
+      json(res, {
+        messageId: '99', type: 'inbox', status: 'sent', createdAt: '2026-12-22T08:00:00Z',
+        channels: [{ channel: 'feishu', platform: 'feishu', status: 'accepted', targetCount: 1, successCount: 1, attemptCount: 2 }],
+      });
+    };
+    const feishu = { title: '待维修', summary: '包装机 03 工单 WX-018 已分派', buttonText: '查看工单', recordPath: '/orders/WX-018' };
+    await sdk().notifications.send({
+      recipientUserId: '1', type: 'inbox', title: '待维修', content: '站内详细正文',
+      idempotencyKey: 'wo-wx-018', channels: ['feishu'], feishu,
+    });
+    expect(JSON.parse(received[0].body)).toMatchObject({ channels: ['feishu'], feishu });
+    const receipt = await sdk().notifications.get({ messageId: '99' });
+    expect(receipt.channels?.[0]).toMatchObject({ channel: 'feishu', status: 'accepted', attemptCount: 2 });
+  });
+  it('rejects Desktop-only channels and invalid feishu card shapes before network access', async () => {
     await expect(sdk().notifications.send({ channels: ['desktop'] } as never)).rejects.toThrow('channels');
+    await expect(sdk().notifications.send({ channels: ['feishu'], feishu: 'bad' } as never)).rejects.toThrow('feishu');
     expect(received).toHaveLength(0);
   });
   it('routes agent and workspace members through generated contracts', async () => {
