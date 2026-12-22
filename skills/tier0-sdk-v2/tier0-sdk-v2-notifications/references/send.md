@@ -75,7 +75,7 @@ export async function sendFeishuWorkOrder(
       title: '待维修',
       summary: '包装机 03 报修单 ' + orderNo + ' 已分派给你，请及时处理。',
       buttonText: '查看工单',
-      recordPath: '/orders/' + orderNo,
+      recordPath: '/orders/' + encodeURIComponent(orderNo),
     },
   });
 }
