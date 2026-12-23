@@ -1019,9 +1019,11 @@ export interface components {
             postUrl: string;
         };
         SendNotificationReq: {
-            channels?: ("web" | "mobile")[];
+            /** @description Explicit channels: web, mobile, feishu, dingtalk, wecom. Omitted or empty means inbox only; dingtalk and wecom are not yet available. */
+            channels?: ("web" | "mobile" | "feishu" | "dingtalk" | "wecom")[];
             /** @description 纯文本，含 HTML 标签会被拒绝（400） */
             content: string;
+            feishu?: components["schemas"]["NotificationFeishuCard"];
             idempotencyKey: string;
             link?: string;
             /** @description 已废弃（2026-11-04）：test/live 由平台按 API Key 与 sender.type 判定，传入值不生效（仅未区分预览/部署的存量 App 凭证过渡期沿用）。test 消息只出现在该 App 的 Building 预览铃铛，不进消息中心，也不做终端推送 */
@@ -1033,6 +1035,16 @@ export interface components {
             /** @description 纯文本，含 HTML 标签会被拒绝（400） */
             title: string;
             type: string;
+        };
+        NotificationFeishuCard: {
+            /** @description Optional primary action button label; defaults to the standard view-details label, max 20 characters */
+            buttonText?: string;
+            /** @description Relative target record path inside the app, starting with a single "/", 1-300 characters */
+            recordPath: string;
+            /** @description Safe Feishu card summary (1-200 characters); plain text without HTML, external URLs, or sensitive fields */
+            summary: string;
+            /** @description Optional Feishu card title; defaults to request title, max 50 characters */
+            title?: string;
         };
         NotificationSender: {
             /** @description app 必填=appId（agent-platform UUID）；other 可选；system 可选；字符集 [0-9a-zA-Z-]{1,128} */
@@ -1081,11 +1093,13 @@ export interface components {
             type: string;
         };
         NotificationChannelResult: {
+            /** @description Delivery attempt count for external notification channels such as feishu */
+            attemptCount?: number | bigint;
             channel: string;
             errorCode?: string;
             message?: string;
             platform: string;
-            /** @description sent / failed / no_device / not_configured / accepted / pending；accepted 仅 inbox（站内信已受理，仍在处理）；pending 表示请求了该渠道但推送还在处理中，尚无最终结果 */
+            /** @description sent / failed / no_device / not_configured / accepted / pending / skipped / cancelled / expired / unknown; office accepted means provider accepted, not delivered */
             status: string;
             successCount: number | bigint;
             targetCount: number | bigint;
@@ -1112,7 +1126,7 @@ export interface components {
             total: number | bigint;
         };
         NotificationListItem: {
-            /** @description Requested terminal reminder channels, elements are web / mobile; an empty array for a silent message */
+            /** @description Explicit channels: web / mobile / feishu / dingtalk / wecom; empty means a silent message */
             channels: string[];
             /** @description Completion time, RFC 3339 UTC; empty while the request is not completed */
             completedAt?: string;

@@ -23,7 +23,7 @@ function compileExample(input: string): Record<string, (...args: any[]) => any> 
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  runInNewContext(code, { exports, require: (name: string) => {
+  runInNewContext(code, { exports, setTimeout, require: (name: string) => {
     if (name !== '@tier0/sdk-v2') throw new Error('Unexpected import: ' + name);
     return sdk;
   } });
@@ -704,6 +704,59 @@ describe('Skill examples over localhost HTTP (not a live Tier0 deployment)', () 
       const status = await example('notifications', 'get').waitForNotification(sent.messageId, client, 1);
       expect(status.status).toBe('accepted');
       expect(calls).toHaveLength(2);
+      finished();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('queries the same message while an office channel is pending even after the inbox is sent', async () => {
+    const path = '/openapi/v2/notifications/get', messageId = '9007199254740997';
+    const step = (status: string, attemptCount?: number) => ({ path, check: (body: unknown) => expect(body).toEqual({ messageId }),
+      raw: JSON.stringify({ messageId, type: 'inbox', status: 'sent', channels: [
+        { channel: 'feishu', platform: 'feishu', status: 'accepted', attemptCount: 1 },
+        { channel: 'wecom', platform: 'wecom', status, ...(attemptCount !== undefined ? { attemptCount } : {}) },
+      ] }) });
+    steps = [step('pending', 1), step('unknown', 2)];
+    const result = await example('notifications', 'get').waitForNotification(messageId, client, 3);
+    expect(result.channels).toEqual([
+      { channel: 'feishu', platform: 'feishu', status: 'accepted', attemptCount: 1 },
+      { channel: 'wecom', platform: 'wecom', status: 'unknown', attemptCount: 2 },
+    ]);
+    finished();
+  });
+
+  it('returns the pending office receipt at the query limit without resending', async () => {
+    steps = [{ path: '/openapi/v2/notifications/get',
+      raw: JSON.stringify({ messageId: '1', status: 'sent', channels: [{ channel: 'dingtalk', platform: 'dingtalk', status: 'pending', attemptCount: 1 }] }) }];
+    const result = await example('notifications', 'get').waitForNotification('1', client, 1);
+    expect(result.channels[0]).toEqual({ channel: 'dingtalk', platform: 'dingtalk', status: 'pending', attemptCount: 1 });
+    finished();
+  });
+
+  it('sends the Feishu business work-order example with explicit channel, safe summary and relative recordPath', async () => {
+    vi.stubEnv('TIER0_APP_ID', 'da6aa4b6-1a8f-43b7-86ed-73818fe22550');
+    steps = [
+      { path: '/openapi/v2/notifications/send', check: body => {
+        expect(body).toMatchObject({
+          recipientUserId: '9007199254740993',
+          type: 'inbox',
+          idempotencyKey: 'order-18-assigned',
+          channels: ['web', 'mobile', 'feishu'],
+          sender: { type: 'app', id: 'da6aa4b6-1a8f-43b7-86ed-73818fe22550' },
+          feishu: {
+            title: '待维修',
+            summary: '包装机 03 报修单 WX-018 已分派给你，请及时处理。',
+            buttonText: '查看工单',
+            recordPath: '/orders/WX-018',
+          },
+        });
+        expect(body).not.toHaveProperty('mode');
+      }, raw: JSON.stringify({ messageId: '9007199254740998', status: 'accepted', createdAt: '2026-12-22T08:00:00Z' }) },
+    ];
+    try {
+      const sent = await example('notifications', 'send', 1).sendFeishuWorkOrder(
+        '9007199254740993', 'WX-018', 'order-18-assigned', client);
+      expect(sent.messageId).toBe('9007199254740998');
+      expect(calls).toHaveLength(1);
       finished();
     } finally { vi.unstubAllEnvs(); }
   });

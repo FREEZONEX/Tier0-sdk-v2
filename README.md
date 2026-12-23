@@ -19,10 +19,10 @@ Source 保存连接与认证，Stream 执行采集或业务逻辑，Collection �
 安装正式版：
 
 ```sh
-npm install @tier0/sdk-v2@0.23.0
+npm install @tier0/sdk-v2@0.24.0
 ```
 
-维护者发布前在本仓库运行 `npm ci`、`npm run check`，并验证生成的 `tier0-sdk-v2-0.23.0.tgz`。
+维护者发布前在本仓库运行 `npm ci`、`npm run check`，并验证生成的 `tier0-sdk-v2-0.24.0.tgz`。
 
 个人 Key 可直接读取已有集合，无需创建平台 App；网关配置、运行示例与排错见[本地连接指南](skills/tier0-sdk-v2/references/local-connection.md)。
 
@@ -231,7 +231,7 @@ import { getCurrentAppId } from '@tier0/sdk-v2';
 
 await tier0.notifications.send({
   recipientUserId: '目标用户ID',
-  type: 'business',
+  type: 'inbox',
   title: '工单已完成',
   content: '请查看处理结果。',
   idempotencyKey: 'work-order-123-completed',
@@ -239,7 +239,9 @@ await tier0.notifications.send({
 });
 ```
 
-不传 `channels` 时发送 `['web', 'mobile']`；`web` 包含 Web 与 Desktop；`[]` 只创建站内信。重复值去重，显式单渠道不补齐，不接受 `desktop`。App 身份读取平台注入的真实 `APP_ID`，不依赖 Folder 或 project。
+SDK 省略 `channels` 时仍发送 `['web', 'mobile']`，不会自动追加办公渠道；`web` 包含 Web 与 Desktop；`[]` 只创建站内信。重复值去重，显式单渠道不补齐，不接受 `desktop`。App 身份读取平台注入的真实 `APP_ID`，不依赖 Folder 或 project。
+
+国内站有效付费工作空间（Base/Growth/Scale）内的已发布应用可显式选择 `feishu` 并传入 `feishu: { summary, recordPath, title?, buttonText? }` 发送飞书个人业务卡片（`summary` 为脱敏安全摘要、禁止照搬完整站内正文；`recordPath` 为来源应用内相对路径）。`dingtalk`、`wecom` 暂未开放；海外站请求办公渠道会被整单拒绝。拿到 `messageId` 后调用 `tier0.notifications.get({ messageId })` 按 `channels` 逐项判断：顶层 `sent` 时办公渠道仍可能是 `pending`，渠道 `accepted` 只代表服务商受理、不代表客户端实收或已读，并可通过 `attemptCount` 查看外部投递尝试次数。
 
 ## 文件
 
