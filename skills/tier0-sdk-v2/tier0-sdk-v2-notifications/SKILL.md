@@ -34,7 +34,7 @@ description: 使用 @tier0/sdk-v2 发送和查询 Tier0 站内通知、Web/Deskt
 
 Desktop 属于 web，不存在 desktop 渠道；`dingtalk`、`wecom` 暂未开放，海外站请求办公渠道会被拒绝。显式单渠道不补齐，重复项会去重。SDK 默认和裸后端省略参数的行为不同，不混用。
 
-使用 `feishu` 时必须显式传入 `feishu` 对象：`summary`（1–200 字符可外发安全摘要，禁止 HTML、外链和敏感信息，禁止照搬完整站内正文 `content` 兜底）与 `recordPath`（来源应用内相对路径，单 `/` 开头，1–300 字符），可选 `title`（≤50 字符）和 `buttonText`（≤20 字符）。Preview、Trial 试用空间、未关联飞书企业或成员未开启提醒时，平台跳过飞书但不影响站内信。
+使用 `feishu` 时必须显式传入 `feishu` 对象：`summary`（1–200 字符可外发安全摘要，禁止 HTML、外链和敏感信息，禁止照搬完整站内正文 `content` 兜底）与 `recordPath`（来源应用内相对路径，单 `/` 开头，1–300 字符），可选 `title`（≤50 字符）和 `buttonText`（≤20 字符）。Preview 预览（`test` 模式）消息仅进该 App 的预览铃铛，平台会清空所有外发推送渠道（不推送 `web`、`mobile` 与 `feishu`）；已发布应用（`live` 模式）在 Trial 试用空间、未关联飞书企业或成员未开启提醒时，仅跳过飞书外发，不影响站内信及同单请求的其他渠道。
 
 ## 返回与失败
 
