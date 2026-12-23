@@ -143,6 +143,23 @@ createStreamClient().programs.list({});
 // @ts-expect-error The retired readiness probe cannot return through packed declarations.
 createStreamClient().runtime.capabilities({});
 client.mqttAuth.delete({ id: 9007199254740993n });
+client.notifications.send({
+  recipientUserId: '1',
+  type: 'inbox',
+  title: '包装机待维修',
+  content: '请查看报修单详情。',
+  idempotencyKey: 'packed-feishu-card-1',
+  channels: ['web', 'mobile', 'feishu'],
+  feishu: { title: '待维修', summary: '包装机 03 报修单已分派', buttonText: '查看工单', recordPath: '/orders/WX-1' },
+});
+client.notifications.get({ messageId: '1' }).then(receipt => {
+  const attemptCount: number | bigint | undefined = receipt.channels[0]?.attemptCount;
+  void attemptCount;
+});
+// @ts-expect-error Packed declarations require both summary and recordPath on feishu cards.
+client.notifications.send({ recipientUserId: '1', type: 'inbox', title: 'x', content: 'x', idempotencyKey: 'x', channels: ['feishu'], feishu: { summary: 'only summary' } });
+// @ts-expect-error Packed declarations must not accept desktop as a notification channel.
+client.notifications.send({ recipientUserId: '1', type: 'inbox', title: 'x', content: 'x', idempotencyKey: 'x', channels: ['desktop'] });
 // @ts-expect-error Retired low-level aliases cannot silently select a new operation.
 client.uns.metadataFindOne({ kind: 'collection' });
 // @ts-expect-error Native Source projections are retired.

@@ -36131,7 +36131,7 @@
       "PlatformNotificationListItem": {
         "properties": {
           "channels": {
-            "description": "Requested terminal reminder channels, elements are web / mobile; an empty array for a silent message",
+            "description": "Explicit channels: web / mobile / feishu / dingtalk / wecom; empty means a silent message",
             "items": {
               "type": "string"
             },

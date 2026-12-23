@@ -1126,7 +1126,7 @@ export interface components {
             total: number | bigint;
         };
         NotificationListItem: {
-            /** @description Requested terminal reminder channels, elements are web / mobile; an empty array for a silent message */
+            /** @description Explicit channels: web / mobile / feishu / dingtalk / wecom; empty means a silent message */
             channels: string[];
             /** @description Completion time, RFC 3339 UTC; empty while the request is not completed */
             completedAt?: string;
