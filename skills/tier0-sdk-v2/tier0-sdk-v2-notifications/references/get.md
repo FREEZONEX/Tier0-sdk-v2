@@ -9,6 +9,8 @@
 | createdAt / completedAt | string | ISO 时间，completedAt 可省略 |
 | errorCode / message | string | 失败原因，可省略 |
 | channels | array | 每项按 channel、platform 查看 status、errorCode、message、attemptCount（外部渠道投递尝试次数）；飞书、钉钉、企微分别使用 feishu、dingtalk、wecom |
+| channels[].status | string | sent / accepted / pending / skipped / cancelled / expired / failed / unknown |
+| channels[].attemptCount | integer | 飞书等外部渠道的投递尝试次数，可省略 |
 
 ```ts
 import { createClient, type Tier0Client } from '@tier0/sdk-v2';
@@ -31,6 +33,6 @@ export async function waitForNotification(
 }
 ```
 
-顶层 `sent` 表示站内处理完成，此时办公渠道可能仍为 `pending`。示例达到查询上限后返回最后一次回执，保留未决状态。逐项报告：办公渠道 `accepted` 是服务商受理，不代表送达或已读；`skipped`、`cancelled`、`expired`、`failed` 不是成功，查看该项原因；`unknown` 表示结果不确定，不自动重发。
+顶层 `sent` 表示站内信已创建、推送交给渠道，此时办公渠道仍可能为 `pending`。示例会继续有界轮询直到不再有 `pending` 渠道，达到查询上限后返回最后一次回执，保留未决状态。按 `channels` 逐项查看 `status`、`errorCode`、`message` 与 `attemptCount`：办公渠道 `accepted` 只代表服务商受理，不代表客户端实收或已读；`skipped`、`cancelled`、`expired`、`failed` 不是成功（不影响站内信），查看该项原因；`unknown` 表示结果不确定，不自动重发。
 
 返回直接对象，不读取 result.data。404 MESSAGE_NOT_FOUND 也可能是发送 Key 不同，不能直接断言消息丢失；先核对原 messageId 与发送身份。查询任务不自动补发。
