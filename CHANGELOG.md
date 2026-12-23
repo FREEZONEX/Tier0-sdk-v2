@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.24.0 (2026-12-23)
 
-- Support explicit office notification channels (`feishu`, plus reserved `dingtalk` and `wecom`) and the optional Feishu Schema 2.0 card payload (`feishu: { summary, recordPath, title?, buttonText? }`) on China sites, synced from committed Backend `ffc067fdf5392aa7a36230b51e81bc0b402fe5be` (`#2404`). SDK defaults are unchanged: omitting `channels` sends `['web', 'mobile']` without auto-adding `feishu`, and `[]` creates inbox-only messages.
+- Support explicit office notification channels (`feishu`, plus reserved `dingtalk` and `wecom`) and the optional Feishu Schema 2.0 card payload (`feishu: { summary, recordPath, title?, buttonText? }`) on China sites, synced from committed Backend `ffc067fdf5392aa7a36230b51e81bc0b402fe5be` (`#2404`). Using the optional `feishu` channel and card payload requires a target environment with the matching Backend release deployed; existing calls are fully backward-compatible (omitting `channels` still sends `['web', 'mobile']` without auto-adding `feishu`, and `[]` creates inbox-only messages).
 - Expose `channels[].attemptCount` on notification status receipts and update `tier0-sdk-v2-notifications` Skill guidance and polling examples to continue bounded polling while office channels remain `pending`, distinguish Preview (`test` mode) clearing all push channels from published-app (`live` mode) Feishu-only skips, and enforce safe non-sensitive summaries with app-relative `recordPath`.
 
 ## 0.23.0 (2026-12-04)
