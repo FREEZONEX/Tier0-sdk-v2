@@ -22,30 +22,44 @@ export class ServerSentEventsError extends Error {}
  * that only moves the position; `retry:` is ignored. Throws
  * ServerSentEventsError on an oversized line.
  */
-export async function* parseServerSentEvents(stream: ReadableStream<Uint8Array>): AsyncGenerator<ServerSentEvent | { comment: string } | { id: string }> {
+export async function* parseServerSentEvents(
+  stream: ReadableStream<Uint8Array>,
+  { signal, maxEventCharacters }: { signal?: AbortSignal; maxEventCharacters?: number } = {},
+): AsyncGenerator<ServerSentEvent | { comment: string } | { id: string }> {
   const reader = stream.getReader();
+  const cancel = () => reader.cancel().catch(() => undefined);
+  const abort = () => { void cancel(); };
+  signal?.addEventListener('abort', abort, { once: true });
   const decoder = new TextDecoder();
+  const lineLimit = maxEventCharacters ?? SSE_MAX_LINE_BYTES;
   let buffer = '';
   let event = '';
   let data: string[] = [];
+  let dataSize = 0;
   let id: string | undefined;
   let moved = false;
   try {
-    while (true) {
+    while (!signal?.aborted) {
       const { done, value } = await reader.read();
+      if (signal?.aborted) return;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       // A trailing "\r" may be the first half of "\r\n": keep it for the next chunk.
       const lines = buffer.split(/\r\n|\n|\r(?!$)/);
       buffer = done ? '' : (lines.pop() ?? '');
       // UTF-16 length bounds the UTF-8 size from below; good enough to stop runaway input.
-      if (buffer.length > SSE_MAX_LINE_BYTES) throw new ServerSentEventsError('Server-sent event line too long.');
+      if (buffer.length > lineLimit) throw new ServerSentEventsError('Server-sent event line too long.');
       for (const line of lines) {
+        if (signal?.aborted) return;
+        if (maxEventCharacters !== undefined && line.length > lineLimit) {
+          throw new ServerSentEventsError('Server-sent event line too long.');
+        }
         if (line === '') {
           if (data.length > 0 || event) yield { event: event || 'message', data: data.join('\n'), ...(id === undefined ? {} : { id }) };
           else if (moved && id !== undefined) yield { id };
           moved = false;
           event = '';
           data = [];
+          dataSize = 0;
           continue;
         }
         if (line.startsWith(':')) {
@@ -57,8 +71,13 @@ export async function* parseServerSentEvents(stream: ReadableStream<Uint8Array>)
         const raw = colon < 0 ? '' : line.slice(colon + 1);
         const text = raw.startsWith(' ') ? raw.slice(1) : raw;
         if (field === 'event') event = text;
-        else if (field === 'data') data.push(text);
-        else if (field === 'id' && !text.includes('\u0000')) {
+        else if (field === 'data') {
+          if (maxEventCharacters !== undefined) {
+            dataSize += text.length + (data.length ? 1 : 0);
+            if (dataSize > maxEventCharacters) throw new ServerSentEventsError('Server-sent event data too long.');
+          }
+          data.push(text);
+        } else if (field === 'id' && !text.includes('\u0000')) {
           id = text;
           moved = true;
         }
@@ -66,7 +85,8 @@ export async function* parseServerSentEvents(stream: ReadableStream<Uint8Array>)
       if (done) return;
     }
   } finally {
-    await reader.cancel().catch(() => undefined);
+    signal?.removeEventListener('abort', abort);
+    await cancel();
     reader.releaseLock();
   }
 }

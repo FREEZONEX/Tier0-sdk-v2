@@ -11,6 +11,12 @@ import { decodeUnsV2JSON, encodeUnsV2JSON } from './codec.js';
 import { UnsV2RequestSizeError } from './request-size.js';
 import { parseServerSentEvents, ServerSentEventsError } from './sse.js';
 import {
+  sampleMethodNames, sampleStreamPath, sampleSubscriptionOperations,
+  type UnsV2SampleEnvelope, type UnsV2SampleEvent, type UnsV2SampleStream,
+  type UnsV2SampleSubscribeRequest, type UnsV2SampleSubscriptionDefinition,
+  type UnsV2SampleSubscriptionOperation, type UnsV2SampleSubscriptionRef, type UnsV2SampleSubscriptionRegisterRequest,
+} from './sample.js';
+import {
   UNS_V2_OPERATIONS,
   UNS_V2_STREAM_OPERATIONS,
   type CloudRecordSubscribeReq,
@@ -46,7 +52,7 @@ export interface UnsV2Retry {
 }
 
 /** Generated POST operations, or a GET event stream such as `recordSubscribe`. */
-export type UnsV2ErrorOperation = UnsV2OperationName | UnsV2StreamOperationName;
+export type UnsV2ErrorOperation = UnsV2OperationName | UnsV2StreamOperationName | UnsV2SampleSubscriptionOperation | 'sampleSubscribe';
 
 export interface UnsV2ErrorInfo {
   status?: number;
@@ -304,9 +310,16 @@ export class UnsV2ClientCore {
       throw new TypeError('Tier0 SDK: unknown UNS v2 operation.');
     }
     const operation = UNS_V2_OPERATIONS[name];
-    const mutation = operation.mutation;
-    const path = resourcePath(operation, request);
-    const body = encodeUnsV2JSON(request, operation.request);
+    return this.post(name, resourcePath(operation, request), request, operation, options);
+  }
+
+  private async post<Response>(name: UnsV2ErrorOperation, path: string, request: unknown, operation: {
+    mutation: boolean;
+    request?: string;
+    response?: string;
+  }, options: CallOptions): Promise<Response> {
+    const { mutation } = operation;
+    const body = encodeUnsV2JSON(request, operation.request ?? 'UnsV2Envelope');
     const maxRequestBytes = name === 'recordTransactionExecute' ? UNS_V2_TRANSACTION_MAX_REQUEST_BYTES : UNS_V2_MAX_REQUEST_BYTES;
     // Measure the exact encoded body that is sent. A negotiated server limit
     // may lower, but never raise, the SDK's contract ceiling.
@@ -338,7 +351,7 @@ export class UnsV2ClientCore {
     });
     let value: unknown;
     try {
-      value = decodeUnsV2JSON(response.text, response.status === 200 ? operation.response : 'UnsV2ErrorResponse');
+      value = decodeUnsV2JSON(response.text, response.status === 200 ? operation.response ?? 'UnsV2Envelope' : 'UnsV2ErrorResponse');
     } catch {
       throw invalid(`Invalid UNS v2 response. ${invalidResponseHint(response.status)}`, false);
     }
@@ -358,7 +371,30 @@ export class UnsV2ClientCore {
         typeof value.requestId !== 'string' || !Object.prototype.hasOwnProperty.call(value, 'data')) {
       throw localError('Invalid UNS v2 success envelope.', name, mutation, 'UNS_V2_PROTOCOL_ERROR', response.status, false);
     }
-    return value as UnsV2Response<Name>;
+    return value as Response;
+  }
+
+  private async sampleSubscription<Data>(name: UnsV2SampleSubscriptionOperation, request: unknown, options: RequestOptions = {}): Promise<UnsV2SampleEnvelope<Data>> {
+    options.signal?.throwIfAborted();
+    const operation = sampleSubscriptionOperations[name];
+    return this.post(name, operation.path, request, operation, options);
+  }
+
+  sampleSubscriptionCreate(request: Record<string, never>, options?: RequestOptions): Promise<UnsV2SampleEnvelope<UnsV2SampleSubscriptionDefinition>> {
+    return this.sampleSubscription('sampleSubscriptionCreate', request, options);
+  }
+
+  /** Adds records to the same subscription. Carry the last authoritative version for CAS. */
+  sampleSubscriptionRegister(request: UnsV2SampleSubscriptionRegisterRequest, options?: RequestOptions): Promise<UnsV2SampleEnvelope<UnsV2SampleSubscriptionDefinition>> {
+    return this.sampleSubscription('sampleSubscriptionRegister', request, options);
+  }
+
+  sampleSubscriptionGet(request: UnsV2SampleSubscriptionRef, options?: RequestOptions): Promise<UnsV2SampleEnvelope<UnsV2SampleSubscriptionDefinition>> {
+    return this.sampleSubscription('sampleSubscriptionGet', request, options);
+  }
+
+  sampleSubscriptionDelete(request: UnsV2SampleSubscriptionRef, options?: RequestOptions): Promise<UnsV2SampleEnvelope<{ deleted: boolean }>> {
+    return this.sampleSubscription('sampleSubscriptionDelete', request, options);
   }
 
   /**
@@ -383,35 +419,16 @@ export class UnsV2ClientCore {
     for (const id of collectionIds ?? []) query.append('collectionIds', id);
     for (const id of recordIds ?? []) query.append('recordIds', id);
     const path = UNS_V2_STREAM_OPERATIONS.recordSubscribe.path + (query.size ? `?${query}` : '');
-    let opened: Awaited<ReturnType<CloudTransport['getEventStream']>>;
+    let opened: Awaited<ReturnType<UnsV2ClientCore['openEventStream']>>;
     try {
-      opened = await this.transport.getEventStream(path, options);
+      opened = await this.openEventStream(name, path, options);
     } catch (error) {
-      if (!(error instanceof CloudTransportError)) throw error;
-      if (error.kind === 'TRANSPORT_ABORTED') return;
-      const resendable = error.kind === 'TRANSPORT_TIMEOUT' || error.kind === 'TRANSPORT_ERROR';
-      throw localError('UNS v2 event stream could not be opened.', name, false, `UNS_V2_${error.kind}`, error.status, resendable);
-    }
-    if ('text' in opened) {
-      if (opened.notForwarded) throw proxyError(opened.text, opened.status, name);
-      const unavailable = opened.status === 502 || opened.status === 503 || opened.status === 504;
-      const invalid = (enveloped: boolean) => localError(`Invalid UNS v2 event stream response. ${invalidResponseHint(opened.status)}`, name, false, 'UNS_V2_PROTOCOL_ERROR', opened.status, unavailable, {
-        notStarted: !enveloped && rejectedBeforeUns(opened.status),
-      });
-      let value: unknown;
-      try {
-        value = decodeUnsV2JSON(opened.text, 'UnsV2ErrorResponse');
-      } catch {
-        throw invalid(false);
-      }
-      const info = opened.status === 200 ? undefined : errorInfo(value, opened.status, name);
-      if (!info || !record(value) || value.code !== opened.status) throw invalid(record(value) && typeof value.code === 'number');
-      // A subscription is a read: never an unknown outcome.
-      if (info.execution === 'unknown') info.execution = 'rolledBack';
-      throw new UnsV2Error(typeof value.msg === 'string' ? value.msg : info.code, info);
+      if (error instanceof CloudTransportError && error.kind === 'TRANSPORT_ABORTED') return;
+      throw error;
     }
     try {
-      for await (const event of parseServerSentEvents(opened.stream)) {
+      for await (const event of parseServerSentEvents(opened.stream, { signal: options.signal })) {
+        if (options.signal?.aborted) return;
         // A keep-alive comment counts as a heartbeat too.
         if ('comment' in event) {
           yield { type: 'heartbeat' };
@@ -444,6 +461,77 @@ export class UnsV2ClientCore {
       opened.close();
     }
   }
+
+  /** Opens one best-effort Sample stream. Reopen for a fresh snapshot after interruption. */
+  async openSampleStream(request: UnsV2SampleSubscribeRequest, options: RequestOptions = {}): Promise<UnsV2SampleStream> {
+    const name = 'sampleSubscribe';
+    const opened = await this.openEventStream(name, sampleStreamPath(request), { signal: options.signal });
+    const lifetime = new AbortController();
+    const close = () => {
+      if (lifetime.signal.aborted) return;
+      options.signal?.removeEventListener('abort', close);
+      lifetime.abort();
+      opened.close();
+      if (!opened.stream.locked) void opened.stream.cancel().catch(() => undefined);
+    };
+    options.signal?.addEventListener('abort', close, { once: true });
+    if (options.signal?.aborted) close();
+
+    async function* events(): AsyncGenerator<UnsV2SampleEvent> {
+      const invalid = () => localError('Invalid UNS v2 Sample event.', name, false, 'UNS_V2_INVALID_SAMPLE_FRAME', 200, false);
+      try {
+        for await (const frame of parseServerSentEvents(opened.stream, { signal: lifetime.signal, maxEventCharacters: 256 * 1024 })) {
+          if (lifetime.signal.aborted) return;
+          if (!('event' in frame)) continue;
+          const { event } = frame;
+          if (event !== 'snapshot' && event !== 'change' && event !== 'heartbeat' && event !== 'reset') throw invalid();
+          let data: unknown;
+          try { data = decodeUnsV2JSON(frame.data); } catch { throw invalid(); }
+          yield { event, data };
+          if (event === 'reset') return;
+        }
+      } catch (error) {
+        if (lifetime.signal.aborted) return;
+        if (error instanceof UnsV2Error) throw error;
+        if (error instanceof ServerSentEventsError) throw invalid();
+        throw localError('UNS v2 event stream broke.', name, false, 'UNS_V2_TRANSPORT_ERROR', 200, true);
+      } finally {
+        close();
+      }
+    }
+
+    return { events: events(), close };
+  }
+
+  private async openEventStream(name: 'recordSubscribe' | 'sampleSubscribe', path: string, options: RequestOptions & { lastEventId?: string }) {
+    let opened: Awaited<ReturnType<CloudTransport['getEventStream']>>;
+    try {
+      opened = await this.transport.getEventStream(path, options);
+    } catch (error) {
+      if (!(error instanceof CloudTransportError) || (name === 'recordSubscribe' && error.kind === 'TRANSPORT_ABORTED')) throw error;
+      const resendable = error.kind === 'TRANSPORT_TIMEOUT' || error.kind === 'TRANSPORT_ERROR';
+      throw localError('UNS v2 event stream could not be opened.', name, false, `UNS_V2_${error.kind}`, error.status, resendable);
+    }
+    if ('text' in opened) {
+      if (opened.notForwarded) throw proxyError(opened.text, opened.status, name);
+      const unavailable = opened.status === 502 || opened.status === 503 || opened.status === 504;
+      const invalid = (enveloped: boolean) => localError(`Invalid UNS v2 event stream response. ${invalidResponseHint(opened.status)}`, name, false, 'UNS_V2_PROTOCOL_ERROR', opened.status, unavailable, {
+        notStarted: !enveloped && rejectedBeforeUns(opened.status),
+      });
+      let value: unknown;
+      try {
+        value = decodeUnsV2JSON(opened.text, 'UnsV2ErrorResponse');
+      } catch {
+        throw invalid(false);
+      }
+      const info = opened.status === 200 ? undefined : errorInfo(value, opened.status, name);
+      if (!info || !record(value) || value.code !== opened.status) throw invalid(record(value) && typeof value.code === 'number');
+      // A subscription is a read: never an unknown outcome.
+      if (info.execution === 'unknown') info.execution = 'rolledBack';
+      throw new UnsV2Error(typeof value.msg === 'string' ? value.msg : info.code, info);
+    }
+    return opened;
+  }
 }
 
 export type UnsV2Client = UnsV2ClientCore & UnsV2Operations;
@@ -452,7 +540,8 @@ export function createUnsV2Client(resolveClient: () => HttpClient = getClient, c
   const core = new UnsV2ClientCore(resolveClient, config);
   const methods = Object.fromEntries(Object.keys(UNS_V2_OPERATIONS).map(name => [name, (request: unknown, options?: RequestOptions) =>
     core.call(name as UnsV2OperationName, request as UnsV2Request<UnsV2OperationName>, options)]));
-  return Object.assign(core, methods) as unknown as UnsV2Client;
+  const samples = Object.fromEntries(sampleMethodNames.map(name => [name, core[name].bind(core)]));
+  return Object.assign(core, methods, samples) as unknown as UnsV2Client;
 }
 
 /** Uses configureClient()/TIER0_API_HOST/TIER0_API_KEY and does not imply v2 readiness. */
