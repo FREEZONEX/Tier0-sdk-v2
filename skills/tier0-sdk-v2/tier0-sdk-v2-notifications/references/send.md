@@ -54,7 +54,9 @@ other 发送者应给人读名称，如 `{type:'other',name:'库存同步服务'
 
 ## 国内站飞书业务卡片示例
 
-仅国内站有效付费空间（Base/Growth/Scale）内已发布应用可外发飞书业务卡片。`feishu.summary` 必须提供脱敏后的可外发摘要（1–200 字符纯文本，禁止 HTML、外部 URL 和手机号/邮箱/身份证/密钥等敏感字段，不能直接拷贝完整站内 `content` 兜底）；`feishu.recordPath` 必须是当前应用内相对路径（单 `/` 开头，1–300 字符，不含 `//`、`..`、`\` 或敏感 query/fragment）。
+仅国内站有效付费空间（Base/Growth/Scale）内已发布应用可外发飞书业务卡片。在展示飞书开关或发送前，应先调用 `notifications.checkFeishuReadiness({ recipientUserIds })`（见[飞书预检](readiness.md)）按三层顺序判断：`featureAvailable` 为 `false`（含旧后端自动降级 `not_supported`）时直接隐藏飞书入口且不传 `'feishu'`；`workspaceReady` 为 `false` 时按脱敏 `reason` 引导管理员关联企业或升级套餐；`recipients[].ready` 为 `false` 时引导成员去工作空间「设置 → 通知 → 飞书」绑定同企业并开启个人提醒。预检仅用于 UI 显隐与引导，最终投递与权限以 `notifications.send` 事务复验为准，且飞书未就绪绝不阻断站内信与 `web`/`mobile`。
+
+`feishu.summary` 必须提供脱敏后的可外发摘要（1–200 字符纯文本，禁止 HTML、外部 URL 和手机号/邮箱/身份证/密钥等敏感字段，不能直接拷贝完整站内 `content` 兜底）；`feishu.recordPath` 必须是当前应用内相对路径（单 `/` 开头，1–300 字符，不含 `//`、`..`、`\` 或敏感 query/fragment）。
 
 ```ts
 import { createClient, getCurrentAppId, type Tier0Client } from '@tier0/sdk-v2';

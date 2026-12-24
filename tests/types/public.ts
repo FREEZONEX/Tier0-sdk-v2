@@ -1,4 +1,4 @@
-import { createClient, getCurrentAppId, type Tier0Client, type UnsV2Integer, type SourceDefinition, type SourceCredentials, type components } from '../../src/index.js';
+import { createClient, getCurrentAppId, type Tier0Client, type UnsV2Integer, type SourceDefinition, type SourceCredentials, type components, type CheckFeishuReadinessInput, type FeishuReadinessResult, type FeishuRecipientReadiness } from '../../src/index.js';
 import { useTier0Query, useTier0Mutation } from '../../src/react.js';
 import { useTier0Request } from '../../src/vue.js';
 const sdk: Tier0Client = createClient({ apiHost: 'https://api.example.invalid', apiKey: 'placeholder' });
@@ -44,6 +44,18 @@ sdk.notifications.send({
 sdk.notifications.get({ messageId: '1' }).then(res => {
   const attempts: number | bigint | undefined = res.channels?.[0]?.attemptCount;
   void attempts;
+});
+const readinessInput: CheckFeishuReadinessInput = { recipientUserIds: ['1'] };
+sdk.notifications.checkFeishuReadiness(readinessInput, { signal: new AbortController().signal }).then((res: FeishuReadinessResult) => {
+  const available: boolean = res.featureAvailable;
+  const workspaceReady: boolean = res.workspaceReady;
+  const reason: string = res.reason;
+  const first: FeishuRecipientReadiness | undefined = res.recipients[0];
+  const ready: boolean | undefined = first?.ready;
+  void [available, workspaceReady, reason, ready];
+});
+sdk.notifications.checkFeishuReadiness().then((res: FeishuReadinessResult) => {
+  void res.recipients.length;
 });
 // @ts-expect-error feishu card requires both summary and recordPath
 const invalidFeishu: components['schemas']['SendNotificationReq'] = { recipientUserId: '1', title: 'x', content: 'x', type: 'inbox', idempotencyKey: 'x', channels: ['feishu'], feishu: { summary: 'only summary' } };

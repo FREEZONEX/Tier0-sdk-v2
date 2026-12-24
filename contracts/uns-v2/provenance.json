@@ -728,6 +728,28 @@
           "resultSHA256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180"
         }
       }
+    },
+    {
+      "scope": "office-notification-feishu-readiness",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "021022d6a5f836a6f7fa3d8ae524f1a7832976d6",
+      "sourceKind": "committed",
+      "schemas": [
+        "PlatformCheckFeishuReadinessReq",
+        "PlatformCheckFeishuReadinessResp",
+        "PlatformFeishuRecipientReadiness"
+      ],
+      "paths": [
+        "/notifications/feishu/readiness"
+      ],
+      "inputs": {
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "1fb0666ce31bbb74f9331fd648e73e2234d280aaf464de2e3c312278cb254e17",
+          "baseSHA256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180",
+          "resultSHA256": "d9cd0584c0cdb80413eb5bf586148875aa18b1988216c08766dc707bd2ade387"
+        }
+      }
     }
   ],
   "note": "Source/Stream public operations and transitive schemas are synchronized separately; unrelated operation contracts retain their pinned base."
