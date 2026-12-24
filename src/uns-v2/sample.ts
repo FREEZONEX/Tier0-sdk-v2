@@ -26,8 +26,9 @@ export interface UnsV2SampleSubscriptionRegisterRequest extends UnsV2SampleSubsc
 
 export interface UnsV2SampleSubscriptionDefinition extends UnsV2SampleSubscriptionRef {
   version: number;
+  expiresAt: string;
   collectionId?: string;
-  recordIds?: string[];
+  recordIds: string[];
 }
 
 export interface UnsV2SampleEnvelope<Data> {
@@ -86,8 +87,8 @@ export function sampleStreamPath(request: UnsV2SampleSubscribeRequest): string {
     }
   }
   if (includeSnapshot !== undefined) query.set('includeSnapshot', String(includeSnapshot));
-  if (freshnessMs !== undefined) {
-    if (!Number.isSafeInteger(freshnessMs) || freshnessMs < 0 || freshnessMs > 86_400_000) {
+  if (freshnessMs !== undefined && freshnessMs !== 0) {
+    if (!Number.isSafeInteger(freshnessMs) || freshnessMs < 1 || freshnessMs > 86_400_000) {
       throw new TypeError('Tier0 SDK: Sample freshnessMs must be between 0 and 86400000.');
     }
     query.set('freshnessMs', String(freshnessMs));

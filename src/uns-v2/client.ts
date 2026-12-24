@@ -482,11 +482,11 @@ export class UnsV2ClientCore {
       try {
         for await (const frame of parseServerSentEvents(opened.stream, { signal: lifetime.signal, maxEventCharacters: 256 * 1024 })) {
           if (lifetime.signal.aborted) return;
-          if (!('event' in frame) || !frame.data) continue;
+          if (!('event' in frame)) continue;
           const { event } = frame;
           if (event !== 'snapshot' && event !== 'change' && event !== 'heartbeat' && event !== 'reset') throw invalid();
           let data: unknown;
-          try { data = JSON.parse(frame.data); } catch { throw invalid(); }
+          try { data = decodeUnsV2JSON(frame.data); } catch { throw invalid(); }
           yield { event, data };
           if (event === 'reset') return;
         }
