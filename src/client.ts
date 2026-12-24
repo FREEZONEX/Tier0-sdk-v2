@@ -10,6 +10,7 @@ import { bindSourceClient } from './source.js';
 import { bindStreamClient } from './stream.js';
 import { CapabilitiesClient } from './capabilities.js';
 import { FilesClient } from './files.js';
+import { bindNotificationsClient } from './notifications.js';
 import type { CloudTransportConfig } from './cloud-transport.js';
 
 export interface Tier0ClientConfig extends ClientConfig, CloudTransportConfig {}
@@ -23,7 +24,7 @@ function assemble(resolve: () => HttpClient, snapshot: Tier0ClientConfig, http =
     dispose: () => messages.dispose(),
     system: api.system,
     members: api.members,
-    notifications: api.notifications,
+    notifications: bindNotificationsClient(api.notifications),
     mqttAuth: api.mqttAuth,
     agent: api.agent,
     files: new FilesClient(http),

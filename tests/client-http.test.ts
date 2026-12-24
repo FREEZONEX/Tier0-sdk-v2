@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, TransportError, createClient } from '../src/index.js';
 import { OPENAPI_OPERATIONS } from '../src/openapi/api.generated.js';
+import type { components } from '../src/openapi/types.generated.js';
 
 const received: { url: string; method: string; body: string; headers: IncomingMessage['headers'] }[] = [];
 let respond: (res: ServerResponse, req: IncomingMessage) => void;
@@ -47,17 +48,166 @@ describe('new architecture v1 on a real HTTP fixture', () => {
     respond = res => json(res, { errorCode: 'NOTIFICATION_NOT_ALLOWED', message: 'not allowed' }, 403);
     await expect(sdk().notifications.get({ messageId: '1' })).rejects.toMatchObject({ status: 403, errorCode: 'NOTIFICATION_NOT_ALLOWED' });
   });
-  it.each([[undefined, ['web', 'mobile']], [[], []], [['web'], ['web']], [['mobile', 'mobile'], ['mobile']]])('normalizes notification channels %j', async (channels, expected) => {
-    respond = res => json(res, { messageId: '1', status: 'queued', createdAt: 'now' });
-    const body = { recipientUserId: '1', title: 'Task', content: 'Hello', type: 'business', idempotencyKey: 'intent-1', channels };
-    const response = await sdk().notifications.send(body as Parameters<ReturnType<typeof sdk>['notifications']['send']>[0]);
+  it('does not fall back to web when the site rejects a mixed office notification', async () => {
+    respond = res => json(res, { errorCode: 'INVALID_REQUEST', message: 'office notifications unavailable' }, 400);
+    await expect(sdk().notifications.send({
+      recipientUserId: '1', type: 'inbox', title: 'Task', content: 'Done',
+      idempotencyKey: 'event-1', channels: ['web', 'feishu'],
+      feishu: { summary: 'Order WX-1 assigned', recordPath: '/orders/WX-1' },
+    })).rejects.toMatchObject({ status: 400, errorCode: 'INVALID_REQUEST' });
+    expect(received.map(request => JSON.parse(request.body).channels)).toEqual([['web', 'feishu']]);
+  });
+  it.each<[components['schemas']['SendNotificationReq']['channels'], string[]]>([
+    [undefined, ['web', 'mobile']], [[], []], [['web'], ['web']], [['mobile', 'mobile'], ['mobile']],
+    [['feishu'], ['feishu']], [['dingtalk'], ['dingtalk']], [['wecom'], ['wecom']],
+    [['feishu', 'web', 'feishu', 'mobile'], ['feishu', 'web', 'mobile']],
+  ])('normalizes notification channels %j', async (channels, expected) => {
+    respond = res => json(res, { messageId: '1', status: 'accepted', createdAt: 'now' });
+    const body = { recipientUserId: '1', title: 'Task', content: 'Hello', type: 'inbox', idempotencyKey: 'intent-1', channels };
+    const response = await sdk().notifications.send(body);
     expect(response.messageId).toBe('1');
     expect(JSON.parse(received[0].body).channels).toEqual(expected);
     expect(body.channels).toEqual(channels);
   });
-  it('rejects Desktop-only channels before network access', async () => {
+  it('forwards explicit feishu card payload and decodes channel attemptCount on get', async () => {
+    respond = (res, req) => {
+      if (req.url === '/openapi/v2/notifications/send') {
+        json(res, { messageId: '99', status: 'accepted', createdAt: '2026-12-22T08:00:00Z' });
+        return;
+      }
+      json(res, {
+        messageId: '99', type: 'inbox', status: 'sent', createdAt: '2026-12-22T08:00:00Z',
+        channels: [{ channel: 'feishu', platform: 'feishu', status: 'accepted', targetCount: 1, successCount: 1, attemptCount: 2 }],
+      });
+    };
+    const feishu = { title: '待维修', summary: '包装机 03 工单 WX-018 已分派', buttonText: '查看工单', recordPath: '/orders/WX-018' };
+    await sdk().notifications.send({
+      recipientUserId: '1', type: 'inbox', title: '待维修', content: '站内详细正文',
+      idempotencyKey: 'wo-wx-018', channels: ['feishu'], feishu,
+    });
+    expect(JSON.parse(received[0].body)).toMatchObject({ channels: ['feishu'], feishu });
+    const receipt = await sdk().notifications.get({ messageId: '99' });
+    expect(receipt.channels?.[0]).toMatchObject({ channel: 'feishu', status: 'accepted', attemptCount: 2 });
+  });
+  it('keeps default web/mobile channels without auto-adding feishu even when feishu card is provided', async () => {
+    respond = res => json(res, { messageId: '100', status: 'accepted', createdAt: '2026-12-22T08:00:00Z' });
+    await sdk().notifications.send({
+      recipientUserId: '1', type: 'inbox', title: '待维修', content: '站内详细正文',
+      idempotencyKey: 'order-100-default',
+      feishu: { summary: '安全摘要', recordPath: '/orders/100' },
+    });
+    expect(JSON.parse(received[0].body).channels).toEqual(['web', 'mobile']);
+  });
+  it('rejects Desktop-only channels and invalid feishu card shapes before network access', async () => {
     await expect(sdk().notifications.send({ channels: ['desktop'] } as never)).rejects.toThrow('channels');
+    for (const badFeishu of ['bad', null, []]) {
+      await expect(sdk().notifications.send({ channels: ['feishu'], feishu: badFeishu } as never)).rejects.toThrow('feishu');
+    }
     expect(received).toHaveLength(0);
+  });
+  it('checks Feishu readiness with 1/2 boolean mapping, recipients array, and optional default input', async () => {
+    respond = res => json(res, {
+      featureAvailable: 1,
+      workspaceReady: 1,
+      reason: 'ready',
+      recipients: [
+        { userId: '9007199254740993', ready: 1 },
+        { userId: '9007199254740994', ready: 2 },
+      ],
+    });
+    const result = await sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['9007199254740993', '9007199254740994'] });
+    expect(received[0]).toMatchObject({ method: 'POST', url: '/openapi/v2/notifications/feishu/readiness' });
+    expect(JSON.parse(received[0].body)).toEqual({ recipientUserIds: ['9007199254740993', '9007199254740994'] });
+    expect(result).toEqual({
+      featureAvailable: true,
+      workspaceReady: true,
+      reason: 'ready',
+      recipients: [
+        { userId: '9007199254740993', ready: true },
+        { userId: '9007199254740994', ready: false },
+      ],
+    });
+    expect(OPENAPI_OPERATIONS.notificationsFeishuReadiness.readonly).toBe(true);
+
+    respond = res => json(res, { featureAvailable: 2, workspaceReady: 2, reason: 'site_not_supported' });
+    const defaultResult = await sdk().notifications.checkFeishuReadiness();
+    expect(JSON.parse(received[1].body)).toEqual({});
+    expect(defaultResult).toEqual({
+      featureAvailable: false,
+      workspaceReady: false,
+      reason: 'site_not_supported',
+      recipients: [],
+    });
+  });
+  it.each([
+    ['site_not_supported', 2, 2],
+    ['provider_unavailable', 2, 2],
+    ['preview_mode', 1, 2],
+    ['source_not_eligible', 1, 2],
+    ['trial_plan', 1, 2],
+    ['subscription_inactive', 1, 2],
+    ['plan_not_eligible', 1, 2],
+    ['workspace_unavailable', 1, 2],
+    ['workspace_not_bound', 1, 2],
+    ['installation_unavailable', 1, 2],
+    ['ready', 1, 1],
+  ])('passes through Feishu readiness reason %s', async (reason, featureAvailable, workspaceReady) => {
+    respond = res => json(res, { featureAvailable, workspaceReady, reason, recipients: [] });
+    const result = await sdk().notifications.checkFeishuReadiness({});
+    expect(result).toEqual({
+      featureAvailable: featureAvailable === 1,
+      workspaceReady: workspaceReady === 1,
+      reason,
+      recipients: [],
+    });
+  });
+  it('downgrades to not_supported on older backends returning 404 or 403 hosted_app_key_route_forbidden', async () => {
+    const expected = { featureAvailable: false, workspaceReady: false, reason: 'not_supported', recipients: [] };
+
+    // JSON 404 from an older backend without the readiness route
+    respond = res => json(res, { errorCode: 'NOT_FOUND', message: 'route not found' }, 404);
+    await expect(sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['1'] })).resolves.toEqual(expected);
+
+    // Non-JSON plain-text 404 from an older gateway
+    respond = res => { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('404 page not found'); };
+    await expect(sdk().notifications.checkFeishuReadiness()).resolves.toEqual(expected);
+
+    // 403 hosted_app_key_route_forbidden in message (gwsvr sbxerror format)
+    respond = res => json(res, { code: 'FORBIDDEN', message: 'hosted_app_key_route_forbidden: this route is not available to hosted App keys' }, 403);
+    await expect(sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['1'] })).resolves.toEqual(expected);
+
+    // 403 hosted_app_key_route_forbidden in errorCode
+    respond = res => json(res, { errorCode: 'hosted_app_key_route_forbidden', message: 'forbidden' }, 403);
+    await expect(sdk().notifications.checkFeishuReadiness()).resolves.toEqual(expected);
+  });
+  it('rethrows real errors and cancellation from checkFeishuReadiness without swallowing them', async () => {
+    for (const [status, payload, expectedErrorCode] of [
+      [400, { errorCode: 'INVALID_REQUEST', message: 'recipientUserIds must contain at most 50 items' }, 'INVALID_REQUEST'],
+      [401, { errorCode: 'INVALID_CREDENTIAL', message: 'invalid key' }, 'INVALID_CREDENTIAL'],
+      [403, { errorCode: 'NOTIFICATION_NOT_ALLOWED', message: 'missing notifications.send permission' }, 'NOTIFICATION_NOT_ALLOWED'],
+      [403, { code: 'FORBIDDEN', message: 'local_dev_key_route_forbidden: this route is not available to local development App keys' }, undefined],
+      [500, { errorCode: 'INTERNAL_ERROR', message: 'database unavailable' }, 'INTERNAL_ERROR'],
+    ] as const) {
+      respond = res => json(res, payload, status);
+      await expect(sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['1'] })).rejects.toMatchObject({
+        status,
+        ...(expectedErrorCode ? { errorCode: expectedErrorCode } : {}),
+      });
+    }
+
+    // Invalid non-object input fails locally before network
+    const before = received.length;
+    await expect(sdk().notifications.checkFeishuReadiness(null as never)).rejects.toThrow(TypeError);
+    await expect(sdk().notifications.checkFeishuReadiness([] as never)).rejects.toThrow(TypeError);
+    expect(received).toHaveLength(before);
+
+    // Pre-aborted signal throws TransportError without downgrading
+    const controller = new AbortController();
+    controller.abort();
+    await expect(sdk().notifications.checkFeishuReadiness({}, { signal: controller.signal })).rejects.toMatchObject({
+      errorCode: 'SDK_ABORTED',
+      outcomeUnknown: false,
+    });
   });
   it('routes agent and workspace members through generated contracts', async () => {
     await sdk().agent.jobs.list({ page: 1, size: 10 });
@@ -148,7 +298,7 @@ describe('new architecture v1 on a real HTTP fixture', () => {
     expect(calls).toBe(1);
   });
   it('keeps retired and internal routes outside the generated SDK', () => {
-    expect(Object.values(OPENAPI_OPERATIONS)).toHaveLength(45);
+    expect(Object.values(OPENAPI_OPERATIONS)).toHaveLength(46);
     for (const op of Object.values(OPENAPI_OPERATIONS)) {
       expect(op.path).toMatch(/^\/openapi\/v2\//);
       expect(op.path).not.toMatch(/\/gw\/|\/uns\/|\/flow\/|\/launchpad\//);

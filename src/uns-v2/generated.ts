@@ -5093,6 +5093,48 @@ export const UNS_V2_CONTRACT_PROVENANCE = {
       }
     },
     {
+      "scope": "office-notification-feishu",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "ffc067fdf5392aa7a36230b51e81bc0b402fe5be",
+      "sourceKind": "committed",
+      "schemas": [
+        "PlatformSendNotificationReq",
+        "PlatformNotificationFeishuCard",
+        "PlatformNotificationChannelResult",
+        "PlatformNotificationListItem"
+      ],
+      "inputs": {
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "6038cd9a3b1c33bf4be4e2a1a0164d13d0b5a3ac601bf7bc72796628b0cc1b5a",
+          "baseSHA256": "1ca3198bd05f4776df4912078cdd303efa20ec77abae455be30dd05bda07b753",
+          "resultSHA256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180"
+        }
+      }
+    },
+    {
+      "scope": "office-notification-feishu-readiness",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "021022d6a5f836a6f7fa3d8ae524f1a7832976d6",
+      "sourceKind": "committed",
+      "schemas": [
+        "PlatformCheckFeishuReadinessReq",
+        "PlatformCheckFeishuReadinessResp",
+        "PlatformFeishuRecipientReadiness"
+      ],
+      "paths": [
+        "/notifications/feishu/readiness"
+      ],
+      "inputs": {
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "1fb0666ce31bbb74f9331fd648e73e2234d280aaf464de2e3c312278cb254e17",
+          "baseSHA256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180",
+          "resultSHA256": "d9cd0584c0cdb80413eb5bf586148875aa18b1988216c08766dc707bd2ade387"
+        }
+      }
+    },
+    {
       "scope": "app-collection-sample-schema",
       "repository": "FREEZONEX/Tier0-Backend",
       "revision": "8eb2be08e8947e517f597ff2ebe3031f15b749a1",
@@ -5117,8 +5159,8 @@ export const UNS_V2_CONTRACT_PROVENANCE = {
         "contracts/openapi-v2.source.json": {
           "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
           "sourceSHA256": "6169170945ad180cc2197df6ec8ac3e7f5ef90da28707e517a832362ec618d6c",
-          "baseSHA256": "1ca3198bd05f4776df4912078cdd303efa20ec77abae455be30dd05bda07b753",
-          "resultSHA256": "9977b75433a8347ed537e743c967feb338de296df6e7d8d599fe775ed0604e6d"
+          "baseSHA256": "d9cd0584c0cdb80413eb5bf586148875aa18b1988216c08766dc707bd2ade387",
+          "resultSHA256": "a34daae261d2f97bc85f412508fb135489e38767093433508212b6d432dc9b6a"
         }
       }
     }
@@ -5128,7 +5170,7 @@ export const UNS_V2_CONTRACT_PROVENANCE = {
     "contract": "0a6b21462c9766edc35084f691966c0e7cc78ef54a2ea9f12feaf8720dd3057b",
     "cloudSupport": "a1feaba48061fce10ed5ffa5ef444b478631cd5c2c85d221b73e3c62cbe93c94",
     "manifest": "5f7cf127e9f51ada0abe3d18bd85153dece2661f33572db5bce8456f75810926",
-    "provenance": "0929466a61a88f76e424c8390d01220d9d304ad9a44bb92ea0de9d03f4ff159b",
+    "provenance": "42e9c9b4705d4635b3ba096e62081417ea25e61542e6f7dbac3e420dc207c0aa",
     "registry": "1de1afc304728f414932673e51d07b780cff3c37a9e0340cd7ee2a987c574376"
   },
   "publicOperationCount": 92,

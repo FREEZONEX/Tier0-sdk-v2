@@ -1,4 +1,4 @@
-import { createClient, getCurrentAppId, type Tier0Client, type UnsV2Integer, type SourceDefinition, type SourceCredentials, type components } from '../../src/index.js';
+import { createClient, getCurrentAppId, type Tier0Client, type UnsV2Integer, type SourceDefinition, type SourceCredentials, type components, type CheckFeishuReadinessInput, type FeishuReadinessResult, type FeishuRecipientReadiness } from '../../src/index.js';
 import { useTier0Query, useTier0Mutation } from '../../src/react.js';
 import { useTier0Request } from '../../src/vue.js';
 const sdk: Tier0Client = createClient({ apiHost: 'https://api.example.invalid', apiKey: 'placeholder' });
@@ -36,12 +36,35 @@ sdk.members.listApp({ appId: getCurrentAppId(), roleKeys: ['operator'], page: 1,
 sdk.members.listWorkspace({ page: 1, size: 20 }).then(page => { const avatarUrl: string = page.list[0].avatarUrl; void avatarUrl; });
 // @ts-expect-error appId is explicit; the SDK never reads APP_ID implicitly
 sdk.members.listApp({});
+sdk.notifications.send({
+  recipientUserId: '1', title: 'Task', content: 'Done', type: 'inbox', idempotencyKey: 'task-1',
+  channels: ['feishu', 'dingtalk', 'wecom'],
+  feishu: { title: '待维修', summary: '工单 WX-1 已分派', buttonText: '查看工单', recordPath: '/orders/WX-1' },
+});
+sdk.notifications.get({ messageId: '1' }).then(res => {
+  const attempts: number | bigint | undefined = res.channels?.[0]?.attemptCount;
+  void attempts;
+});
+const readinessInput: CheckFeishuReadinessInput = { recipientUserIds: ['1'] };
+sdk.notifications.checkFeishuReadiness(readinessInput, { signal: new AbortController().signal }).then((res: FeishuReadinessResult) => {
+  const available: boolean = res.featureAvailable;
+  const workspaceReady: boolean = res.workspaceReady;
+  const reason: string = res.reason;
+  const first: FeishuRecipientReadiness | undefined = res.recipients[0];
+  const ready: boolean | undefined = first?.ready;
+  void [available, workspaceReady, reason, ready];
+});
+sdk.notifications.checkFeishuReadiness().then((res: FeishuReadinessResult) => {
+  void res.recipients.length;
+});
+// @ts-expect-error feishu card requires both summary and recordPath
+const invalidFeishu: components['schemas']['SendNotificationReq'] = { recipientUserId: '1', title: 'x', content: 'x', type: 'inbox', idempotencyKey: 'x', channels: ['feishu'], feishu: { summary: 'only summary' } };
 // @ts-expect-error desktop is not an independent notification channel
 const invalid: components['schemas']['SendNotificationReq'] = { recipientUserId: '1', title: 'x', content: 'x', type: 'x', idempotencyKey: 'x', channels: ['desktop'] };
 useTier0Query(sdk, ['orders'], (c, signal) => c.uns.recordFind({ collectionId: 'orders' }, { signal }));
 useTier0Mutation(sdk, (c, name: string) => c.mqttAuth.create({ name }));
 useTier0Request(sdk, (c, id: string, signal) => c.uns.recordFind({ collectionId: id }, { signal }));
-void invalid;
+void [invalid, invalidFeishu];
 
 export async function publishStreamFromReceipts(client: Tier0Client) {
   const created = await client.stream.documents.create({ dryRun: false, idempotencyKey: 'create',

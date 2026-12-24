@@ -186,3 +186,53 @@ test('scoped sync imports components, inline requests and response aliases with 
     assert.deepEqual(snapshot(), invalidBefore);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
+
+test('scoped sync supports --paths for additive platform routes with dependency checks and atomic rollback', () => {
+  const scratch = mkdtempSync(resolve(tmpdir(), 'tier0-scoped-path-sync-'));
+  try {
+    const backend = resolve(scratch, 'backend'), sdk = resolve(scratch, 'sdk');
+    cpSync(resolve(root, 'scripts'), resolve(sdk, 'scripts'), { recursive: true });
+    cpSync(resolve(root, 'contracts'), resolve(sdk, 'contracts'), { recursive: true });
+    mkdirSync(backend);
+    const publicPath = 'contracts/openapi-v2.source.json';
+    const remoteSwagger = 'service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json';
+    const read = path => readFileSync(resolve(sdk, path), 'utf8');
+    const put = (path, value) => { const file = resolve(backend, path); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value); };
+    const swagger = JSON.parse(read(publicPath));
+    swagger.components.schemas.PlatformFixtureProbeReq = { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } } };
+    swagger.components.schemas.PlatformFixtureProbeResp = { type: 'object', required: ['ok'], properties: { ok: { type: 'integer' } } };
+    swagger.paths['/notifications/fixture/probe'] = {
+      post: {
+        operationId: 'PlatformV2FixtureProbe',
+        'x-tier0-platform': true,
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PlatformFixtureProbeReq' } } } },
+        responses: { '200': { description: '', content: { 'application/json': { schema: { $ref: '#/components/schemas/PlatformFixtureProbeResp' } } } } },
+      },
+    };
+    put(remoteSwagger, JSON.stringify(swagger));
+    const git = (...args) => execFileSync('git', ['-C', backend, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();
+    git('init', '-q'); git('add', '.');
+    const commit = () => { git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qam', 'scoped path fixture'); return git('rev-parse', 'HEAD'); };
+    const revision = commit();
+    const tracked = [publicPath, 'contracts/upstream.json', 'contracts/uns-v2/provenance.json'];
+    const snapshot = () => Object.fromEntries(tracked.map(path => [path, read(path)]));
+    const before = snapshot();
+    const run = (ref, ...flags) => spawnSync(process.execPath, [resolve(sdk, 'scripts/sync-contracts.mjs'), backend, ref, ...flags], { encoding: 'utf8' });
+    const flags = ['--scope', 'fixture-probe-path', '--schemas', 'PlatformFixtureProbeReq,PlatformFixtureProbeResp', '--paths', '/notifications/fixture/probe'];
+
+    // Missing path or missing schema dependency fails atomically without writing.
+    assert.notEqual(run(revision, '--scope', 'fixture-probe-path', '--schemas', 'PlatformFixtureProbeReq', '--paths', '/notifications/missing').status, 0);
+    assert.deepEqual(snapshot(), before);
+    assert.notEqual(run(revision, '--scope', 'fixture-probe-path', '--schemas', 'PlatformFixtureProbeReq', '--paths', '/notifications/fixture/probe').status, 0);
+    assert.deepEqual(snapshot(), before);
+
+    const synced = run(revision, ...flags);
+    assert.equal(synced.status, 0, synced.stderr);
+    const afterSwagger = JSON.parse(read(publicPath));
+    assert.deepEqual(afterSwagger.paths['/notifications/fixture/probe'], swagger.paths['/notifications/fixture/probe']);
+    const lock = JSON.parse(read('contracts/upstream.json'));
+    assert.deepEqual(lock.schemaUpdates.at(-1).paths, ['/notifications/fixture/probe']);
+    const check = spawnSync(process.execPath, [resolve(sdk, 'scripts/check-contracts.mjs'), '--committed'], { encoding: 'utf8' });
+    assert.equal(check.status, 0, check.stderr);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+});
