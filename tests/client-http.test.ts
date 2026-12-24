@@ -105,6 +105,110 @@ describe('new architecture v1 on a real HTTP fixture', () => {
     }
     expect(received).toHaveLength(0);
   });
+  it('checks Feishu readiness with 1/2 boolean mapping, recipients array, and optional default input', async () => {
+    respond = res => json(res, {
+      featureAvailable: 1,
+      workspaceReady: 1,
+      reason: 'ready',
+      recipients: [
+        { userId: '9007199254740993', ready: 1 },
+        { userId: '9007199254740994', ready: 2 },
+      ],
+    });
+    const result = await sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['9007199254740993', '9007199254740994'] });
+    expect(received[0]).toMatchObject({ method: 'POST', url: '/openapi/v2/notifications/feishu/readiness' });
+    expect(JSON.parse(received[0].body)).toEqual({ recipientUserIds: ['9007199254740993', '9007199254740994'] });
+    expect(result).toEqual({
+      featureAvailable: true,
+      workspaceReady: true,
+      reason: 'ready',
+      recipients: [
+        { userId: '9007199254740993', ready: true },
+        { userId: '9007199254740994', ready: false },
+      ],
+    });
+    expect(OPENAPI_OPERATIONS.notificationsFeishuReadiness.readonly).toBe(true);
+
+    respond = res => json(res, { featureAvailable: 2, workspaceReady: 2, reason: 'site_not_supported' });
+    const defaultResult = await sdk().notifications.checkFeishuReadiness();
+    expect(JSON.parse(received[1].body)).toEqual({});
+    expect(defaultResult).toEqual({
+      featureAvailable: false,
+      workspaceReady: false,
+      reason: 'site_not_supported',
+      recipients: [],
+    });
+  });
+  it.each([
+    ['site_not_supported', 2, 2],
+    ['provider_unavailable', 2, 2],
+    ['preview_mode', 1, 2],
+    ['source_not_eligible', 1, 2],
+    ['trial_plan', 1, 2],
+    ['subscription_inactive', 1, 2],
+    ['plan_not_eligible', 1, 2],
+    ['workspace_unavailable', 1, 2],
+    ['workspace_not_bound', 1, 2],
+    ['installation_unavailable', 1, 2],
+    ['ready', 1, 1],
+  ])('passes through Feishu readiness reason %s', async (reason, featureAvailable, workspaceReady) => {
+    respond = res => json(res, { featureAvailable, workspaceReady, reason, recipients: [] });
+    const result = await sdk().notifications.checkFeishuReadiness({});
+    expect(result).toEqual({
+      featureAvailable: featureAvailable === 1,
+      workspaceReady: workspaceReady === 1,
+      reason,
+      recipients: [],
+    });
+  });
+  it('downgrades to not_supported on older backends returning 404 or 403 hosted_app_key_route_forbidden', async () => {
+    const expected = { featureAvailable: false, workspaceReady: false, reason: 'not_supported', recipients: [] };
+
+    // JSON 404 from an older backend without the readiness route
+    respond = res => json(res, { errorCode: 'NOT_FOUND', message: 'route not found' }, 404);
+    await expect(sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['1'] })).resolves.toEqual(expected);
+
+    // Non-JSON plain-text 404 from an older gateway
+    respond = res => { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('404 page not found'); };
+    await expect(sdk().notifications.checkFeishuReadiness()).resolves.toEqual(expected);
+
+    // 403 hosted_app_key_route_forbidden in message (gwsvr sbxerror format)
+    respond = res => json(res, { code: 'FORBIDDEN', message: 'hosted_app_key_route_forbidden: this route is not available to hosted App keys' }, 403);
+    await expect(sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['1'] })).resolves.toEqual(expected);
+
+    // 403 hosted_app_key_route_forbidden in errorCode
+    respond = res => json(res, { errorCode: 'hosted_app_key_route_forbidden', message: 'forbidden' }, 403);
+    await expect(sdk().notifications.checkFeishuReadiness()).resolves.toEqual(expected);
+  });
+  it('rethrows real errors and cancellation from checkFeishuReadiness without swallowing them', async () => {
+    for (const [status, payload, expectedErrorCode] of [
+      [400, { errorCode: 'INVALID_REQUEST', message: 'recipientUserIds must contain at most 50 items' }, 'INVALID_REQUEST'],
+      [401, { errorCode: 'INVALID_CREDENTIAL', message: 'invalid key' }, 'INVALID_CREDENTIAL'],
+      [403, { errorCode: 'NOTIFICATION_NOT_ALLOWED', message: 'missing notifications.send permission' }, 'NOTIFICATION_NOT_ALLOWED'],
+      [403, { code: 'FORBIDDEN', message: 'local_dev_key_route_forbidden: this route is not available to local development App keys' }, undefined],
+      [500, { errorCode: 'INTERNAL_ERROR', message: 'database unavailable' }, 'INTERNAL_ERROR'],
+    ] as const) {
+      respond = res => json(res, payload, status);
+      await expect(sdk().notifications.checkFeishuReadiness({ recipientUserIds: ['1'] })).rejects.toMatchObject({
+        status,
+        ...(expectedErrorCode ? { errorCode: expectedErrorCode } : {}),
+      });
+    }
+
+    // Invalid non-object input fails locally before network
+    const before = received.length;
+    await expect(sdk().notifications.checkFeishuReadiness(null as never)).rejects.toThrow(TypeError);
+    await expect(sdk().notifications.checkFeishuReadiness([] as never)).rejects.toThrow(TypeError);
+    expect(received).toHaveLength(before);
+
+    // Pre-aborted signal throws TransportError without downgrading
+    const controller = new AbortController();
+    controller.abort();
+    await expect(sdk().notifications.checkFeishuReadiness({}, { signal: controller.signal })).rejects.toMatchObject({
+      errorCode: 'SDK_ABORTED',
+      outcomeUnknown: false,
+    });
+  });
   it('routes agent and workspace members through generated contracts', async () => {
     await sdk().agent.jobs.list({ page: 1, size: 10 });
     await sdk().members.listWorkspace();
@@ -194,7 +298,7 @@ describe('new architecture v1 on a real HTTP fixture', () => {
     expect(calls).toBe(1);
   });
   it('keeps retired and internal routes outside the generated SDK', () => {
-    expect(Object.values(OPENAPI_OPERATIONS)).toHaveLength(45);
+    expect(Object.values(OPENAPI_OPERATIONS)).toHaveLength(46);
     for (const op of Object.values(OPENAPI_OPERATIONS)) {
       expect(op.path).toMatch(/^\/openapi\/v2\//);
       expect(op.path).not.toMatch(/\/gw\/|\/uns\/|\/flow\/|\/launchpad\//);

@@ -19,10 +19,10 @@ Source 保存连接与认证，Stream 执行采集或业务逻辑，Collection �
 安装正式版：
 
 ```sh
-npm install @tier0/sdk-v2@0.24.0
+npm install @tier0/sdk-v2@0.25.0
 ```
 
-维护者发布前在本仓库运行 `npm ci`、`npm run check`，并验证生成的 `tier0-sdk-v2-0.24.0.tgz`。
+维护者发布前在本仓库运行 `npm ci`、`npm run check`，并验证生成的 `tier0-sdk-v2-0.25.0.tgz`。
 
 个人 Key 可直接读取已有集合，无需创建平台 App；网关配置、运行示例与排错见[本地连接指南](skills/tier0-sdk-v2/references/local-connection.md)。
 
@@ -76,7 +76,7 @@ Data 高层会跨请求复用 ensure 结果、重放带幂等键的 seed、恢�
 | `TIER0_APP_ID` | App ID（`getCurrentAppId()` 先读它，再读旧的 `APP_ID`） |
 | `TIER0_RUNTIME` | `deployed` 或 `preview`；只由平台设置，本地开发不要设（它还决定 `members.listApp()` 的口径和平台代理模式） |
 
-App 的 Key（平台注入的这把）只能调 `/openapi/v2/uns/**`、`assets/files/**`（`client.files`；同在 `assets/` 下的 `assets/upload` 不在内，回 403）、`notifications/send`、`platform/getMembers`（`members.listWorkspace()`）、`apps/access-members/list`（`members.listApp()`）、`stream-requests/discover` 和 `stream-requests/<code>/describe|invoke`（`client.streams.requests`）、`stream-messages/connect`（`client.streams.messages`）、`capabilities/discover`、`info`，Backend 在每个入口都这样限制，其他接口（`system.whoami()`、`notifications.get`、`mqttAuth`、`agent`）回 403 `hosted_app_key_route_forbidden`；在 App 设置里另签给外部系统用的 App Key 不受这张表限制。App 的平台能力固定 11 项，每个 App 都有，不在 App 设置里配置：`openapi.base`、`platform.users.read`、`notifications.send`、`asset.file.upload` / `download` / `delete`、`stream.requests.read` / `invoke` / `write`、`stream.messages.publish` / `subscribe`。实际生效的是它们和 Key 自身权限、Key 模式、工作区套餐的交集（`uns.dataAppContext({})` 返回的 `platformPermissions`），例如套餐不含 Stream 时 Stream 请求和消息仍被拒绝。数据只能访问本 App 声明及通过 App 数据策略关联的 UNS 集合（预览与已发布 App 共用同一套 UNS 集合，不存在草稿面 / 发布面分面）；内置 Builder 以自身系统身份主动关联已有的集合，不查询对话用户的角色或要求其确认，App 运行时凭证不能自行扩大授权；授权删掉后下一个请求起生效，`records:subscribe` 在下一轮长轮询（最多约 15 秒）收到 `SCOPE_CHANGED`。MQTT 只能用 App 自己的命名空间，见 [MQTT](#mqtt)。
+App 的 Key（平台注入的这把）只能调 `/openapi/v2/uns/**`、`assets/files/**`（`client.files`；同在 `assets/` 下的 `assets/upload` 不在内，回 403）、`notifications/send`、`notifications/feishu/readiness`、`platform/getMembers`（`members.listWorkspace()`）、`apps/access-members/list`（`members.listApp()`）、`stream-requests/discover` 和 `stream-requests/<code>/describe|invoke`（`client.streams.requests`）、`stream-messages/connect`（`client.streams.messages`）、`capabilities/discover`、`info`，Backend 在每个入口都这样限制，其他接口（`system.whoami()`、`notifications.get`、`mqttAuth`、`agent`）回 403 `hosted_app_key_route_forbidden`；在 App 设置里另签给外部系统用的 App Key 不受这张表限制。App 的平台能力固定 11 项，每个 App 都有，不在 App 设置里配置：`openapi.base`、`platform.users.read`、`notifications.send`、`asset.file.upload` / `download` / `delete`、`stream.requests.read` / `invoke` / `write`、`stream.messages.publish` / `subscribe`。实际生效的是它们和 Key 自身权限、Key 模式、工作区套餐的交集（`uns.dataAppContext({})` 返回的 `platformPermissions`），例如套餐不含 Stream 时 Stream 请求和消息仍被拒绝。数据只能访问本 App 声明及通过 App 数据策略关联的 UNS 集合（预览与已发布 App 共用同一套 UNS 集合，不存在草稿面 / 发布面分面）；内置 Builder 以自身系统身份主动关联已有的集合，不查询对话用户的角色或要求其确认，App 运行时凭证不能自行扩大授权；授权删掉后下一个请求起生效，`records:subscribe` 在下一轮长轮询（最多约 15 秒）收到 `SCOPE_CHANGED`。MQTT 只能用 App 自己的命名空间，见 [MQTT](#mqtt)。
 
 **平台代理模式**（保留给不带 Key 的运行时）：`TIER0_RUNTIME` 为 `deployed` 或 `preview`、而进程里没有 `TIER0_API_KEY` 时，SDK 不读也不发任何凭据，每个请求带 `X-Tier0-SDK: 1`，只对节点代理自己产生的 `503`、`429`（带 `X-Tier0-Proxy: not-forwarded`，`code` 以 `sbx_proxy_` 开头）按 `retry_after_ms` 最多重试 3 次；MQTT 用 `TIER0_MQTT_URL`（`mqtt://`）且不发 password。传了有值的 `apiKey`，或给了 `getApiKey` / `apiKeyProvider` 的客户端始终按显式配置。没有 `TIER0_API_KEY` 而 `TIER0_RUNTIME` 是其他非空值时，SDK 抛出配置错误，不猜测模式。当前平台给绑定 App 的会话和已发布的 App 都注入 `TIER0_API_KEY`，不会进入这个模式；没绑 App 的会话没有 Key 也没有 `TIER0_API_HOST`，调平台会报 `DATA_NOT_CONFIGURED` 一类的配置错误。
 
@@ -158,7 +158,7 @@ export function changes(request: Request, visitor: Visitor): Response {
 | `tier0.uns` | 目录、Topic、Collection、Record、Sample、事务与 App 数据上下文 |
 | `tier0.system` | `whoami()`、`info()` |
 | `tier0.members` | `listWorkspace()` 用于 Workspace 级成员选择；`listApp({ appId })` 查询能使用指定 App 的成员（Builder 预览按草稿角色，部署后按发布版本，`scope` 由 SDK 自动带上）（Tier0 App 里可用：每个 App 固定有 `platform.users.read`；App 的 Key 查到的响应不带邮箱；成员带 `avatarUrl`：签发后 24h 内有效的临时图片地址，可直接作 `<img>` 的 src，没有头像时为 `""`，每次查询重新签发，按需重新查，不写进 session 或业务记录，只存 `userId`） |
-| `tier0.notifications` | `send()`、`get()` |
+| `tier0.notifications` | `send()`、`get()`、`list()`、`checkFeishuReadiness()` |
 | `tier0.files` | `upload()`、`uploadMultipart()`、`resumeMultipart()`、`url()`、`download()`、`delete()`、`multipart` 原子接口 |
 | `tier0.mqttAuth` | 创建、删除 MQTT 凭证 |
 | `tier0.agent` | `analyses`、`canvases`、`cards`、`jobs`、`jobRuns`、`library`、`results` |
@@ -241,7 +241,7 @@ await tier0.notifications.send({
 
 SDK 省略 `channels` 时仍发送 `['web', 'mobile']`，不会自动追加办公渠道；`web` 包含 Web 与 Desktop；`[]` 只创建站内信。重复值去重，显式单渠道不补齐，不接受 `desktop`。App 身份读取平台注入的真实 `APP_ID`，不依赖 Folder 或 project。
 
-国内站有效付费工作空间（Base/Growth/Scale）内的已发布应用可显式选择 `feishu` 并传入 `feishu: { summary, recordPath, title?, buttonText? }` 发送飞书个人业务卡片（`summary` 为脱敏安全摘要、禁止照搬完整站内正文；`recordPath` 为来源应用内相对路径）。`dingtalk`、`wecom` 暂未开放；海外站请求办公渠道会被整单拒绝。拿到 `messageId` 后调用 `tier0.notifications.get({ messageId })` 按 `channels` 逐项判断：顶层 `sent` 时办公渠道仍可能是 `pending`，渠道 `accepted` 只代表服务商受理、不代表客户端实收或已读，并可通过 `attemptCount` 查看外部投递尝试次数。
+国内站有效付费工作空间（Base/Growth/Scale）内的已发布应用可显式选择 `feishu` 并传入 `feishu: { summary, recordPath, title?, buttonText? }` 发送飞书个人业务卡片（`summary` 为脱敏安全摘要、禁止照搬完整站内正文；`recordPath` 为来源应用内相对路径）。展示飞书开关或发送前应先调用 `tier0.notifications.checkFeishuReadiness({ recipientUserIds })` 做三层预检：`featureAvailable` 为 `false`（海外站、环境未启用，或旧版 `release` 后端 404 / 403 `hosted_app_key_route_forbidden` 自动降级 `not_supported`）时直接隐藏飞书入口且不传 `'feishu'`；`workspaceReady` 为 `false` 时按脱敏 `reason` 引导管理员在「设置 → 工作空间 → 通知 → 飞书」关联企业或升级付费套餐；`recipients[].ready` 为 `false` 时引导成员在工作空间「设置 → 通知 → 飞书」绑定同企业并开启个人提醒。预检仅用于 UI 显隐与引导，不得阻断站内信与 `web`/`mobile`，最终投递与权限以 `notifications.send` 事务复验为准。`dingtalk`、`wecom` 暂未开放；海外站请求办公渠道会被整单拒绝。拿到 `messageId` 后调用 `tier0.notifications.get({ messageId })` 按 `channels` 逐项判断：顶层 `sent` 时办公渠道仍可能是 `pending`，渠道 `accepted` 只代表服务商受理、不代表客户端实收或已读，并可通过 `attemptCount` 查看外部投递尝试次数。
 
 ## 文件
 

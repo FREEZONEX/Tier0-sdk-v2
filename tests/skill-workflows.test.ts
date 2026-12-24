@@ -533,7 +533,7 @@ describe('Skill examples over localhost HTTP (not a live Tier0 deployment)', () 
       { path: 'streams/program/delete', check: b => expect(b.expectedRevision).toBe(3),
         data: { id: stream().id, revision: 3, deleted: true } },
     ];
-    const created = await example('stream-management', 'create').createHttpStream(source(), 'inventory', 'inventory-stream', 'create-stream', client);
+    const created = await example('stream-management', 'create').createHttpStream(source(), 'inventory', 'orders-stream', 'create-stream', client);
     const id = created.data.id;
     const updated = await example('stream-management', 'update').updateStreamDescription(created.data, 'updated', 'update-stream', client);
     const deployed = await example('stream-management', 'deploy').deployStream(updated.data, 'deploy-stream', client);
@@ -710,21 +710,48 @@ describe('Skill examples over localhost HTTP (not a live Tier0 deployment)', () 
 
   it('queries the same message while an office channel is pending even after the inbox is sent', async () => {
     const path = '/openapi/v2/notifications/get', messageId = '9007199254740997';
-    const step = (status: string) => ({ path, check: (body: unknown) => expect(body).toEqual({ messageId }),
+    const step = (status: string, attemptCount?: number) => ({ path, check: (body: unknown) => expect(body).toEqual({ messageId }),
       raw: JSON.stringify({ messageId, type: 'inbox', status: 'sent', channels: [
-        { channel: 'feishu', status: 'accepted' }, { channel: 'wecom', status },
+        { channel: 'feishu', platform: 'feishu', status: 'accepted', attemptCount: 1 },
+        { channel: 'wecom', platform: 'wecom', status, ...(attemptCount !== undefined ? { attemptCount } : {}) },
       ] }) });
-    steps = [step('pending'), step('unknown')];
+    steps = [step('pending', 1), step('unknown', 2)];
     const result = await example('notifications', 'get').waitForNotification(messageId, client, 3);
-    expect(result.channels).toEqual([{ channel: 'feishu', status: 'accepted' }, { channel: 'wecom', status: 'unknown' }]);
+    expect(result.channels).toEqual([
+      { channel: 'feishu', platform: 'feishu', status: 'accepted', attemptCount: 1 },
+      { channel: 'wecom', platform: 'wecom', status: 'unknown', attemptCount: 2 },
+    ]);
     finished();
   });
 
   it('returns the pending office receipt at the query limit without resending', async () => {
     steps = [{ path: '/openapi/v2/notifications/get',
-      raw: JSON.stringify({ messageId: '1', status: 'sent', channels: [{ channel: 'dingtalk', status: 'pending' }] }) }];
+      raw: JSON.stringify({ messageId: '1', status: 'sent', channels: [{ channel: 'dingtalk', platform: 'dingtalk', status: 'pending', attemptCount: 1 }] }) }];
     const result = await example('notifications', 'get').waitForNotification('1', client, 1);
-    expect(result.channels[0]).toEqual({ channel: 'dingtalk', status: 'pending' });
+    expect(result.channels[0]).toEqual({ channel: 'dingtalk', platform: 'dingtalk', status: 'pending', attemptCount: 1 });
+    finished();
+  });
+
+  it('evaluates Feishu readiness in three tiers and hides Feishu on older backend 404 downgrade', async () => {
+    const path = '/openapi/v2/notifications/feishu/readiness';
+    const { evaluateFeishuForAssignee } = example('notifications', 'readiness');
+    steps = [
+      { path, check: body => expect(body).toEqual({ recipientUserIds: ['9007199254740993'] }),
+        raw: JSON.stringify({ featureAvailable: 1, workspaceReady: 1, reason: 'ready', recipients: [{ userId: '9007199254740993', ready: 1 }] }) },
+      { path, check: body => expect(body).toEqual({ recipientUserIds: ['9007199254740993'] }),
+        raw: JSON.stringify({ featureAvailable: 1, workspaceReady: 2, reason: 'workspace_not_bound', recipients: [] }) },
+      { path, check: body => expect(body).toEqual({ recipientUserIds: ['9007199254740993'] }),
+        status: 404, raw: JSON.stringify({ errorCode: 'NOT_FOUND', message: 'not found' }) },
+    ];
+    await expect(evaluateFeishuForAssignee('9007199254740993', client)).resolves.toEqual({
+      showFeishuOption: true, canSendFeishu: true, reason: 'ready', recipientReady: true, channels: ['web', 'mobile', 'feishu'],
+    });
+    await expect(evaluateFeishuForAssignee('9007199254740993', client)).resolves.toEqual({
+      showFeishuOption: true, canSendFeishu: false, reason: 'workspace_not_bound', recipientReady: false, channels: ['web', 'mobile'],
+    });
+    await expect(evaluateFeishuForAssignee('9007199254740993', client)).resolves.toEqual({
+      showFeishuOption: false, canSendFeishu: false, reason: 'not_supported', recipientReady: false, channels: ['web', 'mobile'],
+    });
     finished();
   });
 

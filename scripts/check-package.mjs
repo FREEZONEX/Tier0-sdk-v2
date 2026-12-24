@@ -61,7 +61,7 @@ run(['--input-type=module', '-e', `
   if (typeof client.source.documents.get !== 'function' || typeof client.stream.programs.deploy !== 'function') throw new Error('Missing domain entrypoints');
 `], consumer);
 for (const ext of ['mts', 'cts']) writeFileSync(resolve(consumer, `consumer.${ext}`), `
-import { createClient, type Tier0Client, type SourceDefinition, type UnsV2Request } from '@tier0/sdk-v2';
+import { createClient, type Tier0Client, type SourceDefinition, type UnsV2Request, type CheckFeishuReadinessInput, type FeishuReadinessResult, type FeishuRecipientReadiness } from '@tier0/sdk-v2';
 const namedCollection: UnsV2Request<'appCollectionsEnsure'> = { collections: [{ alias: 'orders', name: '生产工单', recordSchema: { type: 'object' } }] };
 // @ts-expect-error The installed low-level declaration requires name independently of alias.
 const unnamedCollection: UnsV2Request<'appCollectionsEnsure'> = { collections: [{ alias: 'orders', recordSchema: { type: 'object' } }] };
@@ -156,6 +156,13 @@ client.notifications.get({ messageId: '1' }).then(receipt => {
   const attemptCount: number | bigint | undefined = receipt.channels[0]?.attemptCount;
   void attemptCount;
 });
+const readinessReq: CheckFeishuReadinessInput = { recipientUserIds: ['1'] };
+client.notifications.checkFeishuReadiness(readinessReq).then((result: FeishuReadinessResult) => {
+  const recipient: FeishuRecipientReadiness | undefined = result.recipients[0];
+  const flags: [boolean, boolean, string, boolean | undefined] = [result.featureAvailable, result.workspaceReady, result.reason, recipient?.ready];
+  void flags;
+});
+client.notifications.checkFeishuReadiness();
 // @ts-expect-error Packed declarations require both summary and recordPath on feishu cards.
 client.notifications.send({ recipientUserId: '1', type: 'inbox', title: 'x', content: 'x', idempotencyKey: 'x', channels: ['feishu'], feishu: { summary: 'only summary' } });
 // @ts-expect-error Packed declarations must not accept desktop as a notification channel.

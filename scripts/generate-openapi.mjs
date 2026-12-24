@@ -72,7 +72,7 @@ for (const [path, item] of Object.entries(spec.paths)) {
     schemas[wireName] = mode === 'envelope' ? { type: 'object', required: ['code', 'msg', 'data'], properties: { code: { type: 'integer' }, msg: { type: 'string' }, data: ref(responseName) } } : ref(responseName);
     // Normalize the published schema to the actual JSON response; never double-wrap direct APIs.
     if (mode !== 'download') op.responses['200'].content['application/json'].schema = ref(wireName);
-    const readonly = method === 'get' || ['whoami', 'info', 'get', 'list', 'listWorkspace', 'listApp', 'discover', 'describe'].includes(parts.at(-1));
+    const readonly = method === 'get' || ['whoami', 'info', 'get', 'list', 'listWorkspace', 'listApp', 'discover', 'describe', 'readiness'].includes(parts.at(-1));
     const operation = { name, method: method.toUpperCase(), path, pathParams, mode, readonly,
       requestSchema: body ? `Platform_${requestName}` : undefined, responseSchema: `Platform_${wireName}` };
     operations.push(operation);
