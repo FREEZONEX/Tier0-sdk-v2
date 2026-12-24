@@ -31,9 +31,13 @@ describe('Source, Stream and UNS domain clients', () => {
     // The Backend's Edge inventory operation is in the raw table only, not in a facade.
     const expected = Object.keys(UNS_V2_OPERATIONS).filter(name => !NOT_IN_FACADES.includes(name)).filter(name => domain === 'uns'
       ? !/^(source|stream|control)/.test(name) : name.startsWith(domain) && !name.startsWith('streamRequest'));
+    const expectedFunctions = expected.map(name => raw[name as UnsV2OperationName]);
+    const sampleFunctions = [raw.openSampleStream, raw.sampleSubscriptionCreate, raw.sampleSubscriptionRegister,
+      raw.sampleSubscriptionGet, raw.sampleSubscriptionDelete];
+    const domainFunctions = domain === 'uns' ? [...expectedFunctions, ...sampleFunctions] : expectedFunctions;
     const actual = functions(client);
-    expect(actual).toHaveLength(expected.length);
-    expect(new Set(actual)).toEqual(new Set(expected.map(name => raw[name as UnsV2OperationName])));
+    expect(actual).toHaveLength(domainFunctions.length);
+    expect(new Set(actual)).toEqual(new Set(domainFunctions));
     expect(Object.isFrozen(client)).toBe(true);
   });
   it('keeps the raw operation table complete while the facades omit the Edge inventory', () => {
