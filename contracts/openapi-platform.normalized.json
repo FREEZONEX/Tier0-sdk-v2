@@ -2360,6 +2360,150 @@
         "x-tier0-permission": "uns.read",
         "x-tier0-min-permission": 1
       }
+    },
+    "/openapi/v2/notifications/feishu/readiness": {
+      "post": {
+        "description": "只读预检当前站点、调用方、工作空间飞书企业关联及指定收件人的飞书提醒就绪态（不暴露企业/成员隐私字段）。应用应先依据 featureAvailable 决定是否展示飞书入口，再依据 workspaceReady 与 recipients[].ready 提示管理员关联企业或成员开启提醒；最终投递仍以 /notifications/send 事务复验为准。",
+        "operationId": "PlatformV2CheckFeishuReadiness",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckFeishuReadinessReq"
+              }
+            }
+          },
+          "required": true,
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdknotificationsFeishuReadinessWire"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Platform operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationError"
+                }
+              }
+            }
+          }
+        },
+        "summary": "预检飞书通知就绪状态",
+        "tags": [
+          "通知"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "x-tier0-readonly": true,
+        "x-tier0-destructive": false,
+        "x-tier0-audience": "builder",
+        "x-tier0-platform": true,
+        "x-tier0-permission": "notifications.send",
+        "x-tier0-min-permission": 1
+      }
     }
   },
   "components": {
@@ -6605,6 +6749,64 @@
         ],
         "type": "object"
       },
+      "CheckFeishuReadinessReq": {
+        "properties": {
+          "recipientUserIds": {
+            "description": "Optional list of workspace member user IDs (large integer strings, at most 50, deduplicated)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "CheckFeishuReadinessResp": {
+        "properties": {
+          "featureAvailable": {
+            "description": "1=Feishu notifications enabled on this site/cluster, 2=disabled or overseas site (app should hide Feishu entry)",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Stable desensitized status code: ready / site_not_supported / provider_unavailable / preview_mode / source_not_eligible / trial_plan / subscription_inactive / plan_not_eligible / workspace_unavailable / workspace_not_bound / installation_unavailable",
+            "type": "string"
+          },
+          "recipients": {
+            "description": "Per-recipient readiness matching deduplicated recipientUserIds; empty when omitted or workspaceReady=2",
+            "items": {
+              "$ref": "#/components/schemas/FeishuRecipientReadiness"
+            },
+            "type": "array"
+          },
+          "workspaceReady": {
+            "description": "1=caller and workspace satisfy Feishu business card prerequisites (live app, eligible paid plan, admin linked Feishu org), 2=not ready",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "featureAvailable",
+          "workspaceReady",
+          "recipients"
+        ],
+        "type": "object"
+      },
+      "FeishuRecipientReadiness": {
+        "properties": {
+          "ready": {
+            "description": "1=ready (same-org Feishu bound and enabled in this workspace), 2=not ready (desensitized; includes unbound, disabled, invalid, or non-member)",
+            "type": "integer"
+          },
+          "userId": {
+            "description": "Workspace member user ID (large integer carried as string)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "ready"
+        ],
+        "type": "object"
+      },
       "SdksystemInfoData": {
         "$ref": "#/components/schemas/InfoResp"
       },
@@ -7662,6 +7864,15 @@
             "$ref": "#/components/schemas/SdkagentAnalysesGetData"
           }
         }
+      },
+      "SdknotificationsFeishuReadinessRequest": {
+        "$ref": "#/components/schemas/CheckFeishuReadinessReq"
+      },
+      "SdknotificationsFeishuReadinessData": {
+        "$ref": "#/components/schemas/CheckFeishuReadinessResp"
+      },
+      "SdknotificationsFeishuReadinessWire": {
+        "$ref": "#/components/schemas/SdknotificationsFeishuReadinessData"
       }
     }
   },

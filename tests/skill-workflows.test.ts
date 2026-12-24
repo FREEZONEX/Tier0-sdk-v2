@@ -732,6 +732,29 @@ describe('Skill examples over localhost HTTP (not a live Tier0 deployment)', () 
     finished();
   });
 
+  it('evaluates Feishu readiness in three tiers and hides Feishu on older backend 404 downgrade', async () => {
+    const path = '/openapi/v2/notifications/feishu/readiness';
+    const { evaluateFeishuForAssignee } = example('notifications', 'readiness');
+    steps = [
+      { path, check: body => expect(body).toEqual({ recipientUserIds: ['9007199254740993'] }),
+        raw: JSON.stringify({ featureAvailable: 1, workspaceReady: 1, reason: 'ready', recipients: [{ userId: '9007199254740993', ready: 1 }] }) },
+      { path, check: body => expect(body).toEqual({ recipientUserIds: ['9007199254740993'] }),
+        raw: JSON.stringify({ featureAvailable: 1, workspaceReady: 2, reason: 'workspace_not_bound', recipients: [] }) },
+      { path, check: body => expect(body).toEqual({ recipientUserIds: ['9007199254740993'] }),
+        status: 404, raw: JSON.stringify({ errorCode: 'NOT_FOUND', message: 'not found' }) },
+    ];
+    await expect(evaluateFeishuForAssignee('9007199254740993', client)).resolves.toEqual({
+      showFeishuOption: true, canSendFeishu: true, reason: 'ready', recipientReady: true, channels: ['web', 'mobile', 'feishu'],
+    });
+    await expect(evaluateFeishuForAssignee('9007199254740993', client)).resolves.toEqual({
+      showFeishuOption: true, canSendFeishu: false, reason: 'workspace_not_bound', recipientReady: false, channels: ['web', 'mobile'],
+    });
+    await expect(evaluateFeishuForAssignee('9007199254740993', client)).resolves.toEqual({
+      showFeishuOption: false, canSendFeishu: false, reason: 'not_supported', recipientReady: false, channels: ['web', 'mobile'],
+    });
+    finished();
+  });
+
   it('sends the Feishu business work-order example with explicit channel, safe summary and relative recordPath', async () => {
     vi.stubEnv('TIER0_APP_ID', 'da6aa4b6-1a8f-43b7-86ed-73818fe22550');
     steps = [

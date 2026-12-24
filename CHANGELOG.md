@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0 (2026-12-24)
+
+- Add `client.notifications.checkFeishuReadiness(input?, options?)` (`POST /openapi/v2/notifications/feishu/readiness`, synced from committed Backend `021022d6a5f836a6f7fa3d8ae524f1a7832976d6`, `#2404`), converting Backend `1`/`2` flags to booleans (`featureAvailable`, `workspaceReady`, `recipients[].ready`) with a guaranteed `recipients` array and exported `CheckFeishuReadinessInput`, `FeishuReadinessResult`, and `FeishuRecipientReadiness` types.
+- Provide backward-compatible downgrade against older Backend releases that have not deployed `/openapi/v2/notifications/feishu/readiness`: HTTP `404` or HTTP `403` containing `hosted_app_key_route_forbidden` resolves to `{ featureAvailable: false, workspaceReady: false, reason: 'not_supported', recipients: [] }`, while real errors (`400`, `401`, other `403`, `5xx`, network/timeout/abort) continue to throw. Existing `notifications.send`, `get`, and `list` behavior is unchanged.
+- Update `tier0-sdk-v2-notifications` Skill (`SKILL.md`, `references/send.md`, and new `references/readiness.md`) and `README.md` with the three-tier Feishu readiness pre-check flow (`featureAvailable` → `workspaceReady` + desensitized `reason` → `recipients[].ready`) and hosted App Key allowlist update.
+
 ## 0.24.0 (2026-12-23)
 
 - Support explicit office notification channels (`feishu`, plus reserved `dingtalk` and `wecom`) and the optional Feishu Schema 2.0 card payload (`feishu: { summary, recordPath, title?, buttonText? }`) on China sites, synced from committed Backend `ffc067fdf5392aa7a36230b51e81bc0b402fe5be` (`#2404`). Using the optional `feishu` channel and card payload requires a target environment with the matching Backend release deployed; existing calls are fully backward-compatible (omitting `channels` still sends `['web', 'mobile']` without auto-adding `feishu`, and `[]` creates inbox-only messages).

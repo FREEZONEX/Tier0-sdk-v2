@@ -21,15 +21,27 @@ const revision = preview ? baseRevision() : git('rev-parse', '--verify', `${requ
 if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Expected a committed upstream revision');
 const readSource = path => preview ? readFileSync(resolve(backend, path)) : git('show', `${revision}:${path}`);
 const sourceMetadata = preview ? { sourceKind: 'working-tree-preview', baseRevision: revision } : {};
-// 只同步明确列出的 schema，复用正式来源与摘要链，不为每个新操作新增同步脚本。
-const schemaFlag = process.argv.indexOf('--schemas'), scopeFlag = process.argv.indexOf('--scope');
-if (schemaFlag >= 0 || scopeFlag >= 0) {
-  assert.ok(schemaFlag >= 0 && scopeFlag >= 0 && !process.argv.includes('--platform-only'), '--schemas and --scope must be provided together without --platform-only');
-  assert.ok(process.argv.length === 8 && Math.abs(schemaFlag - scopeFlag) === 2 && Math.min(schemaFlag, scopeFlag) === 4, 'Scoped sync accepts exactly one --schemas list and one --scope name');
-  const names = (process.argv[schemaFlag + 1] ?? '').split(',');
-  const scope = process.argv[scopeFlag + 1] ?? '';
+// 只同步明确列出的 schema（及可选平台路径），复用正式来源与摘要链，不为每个新操作新增同步脚本。
+const rawFlags = process.argv.slice(4);
+const hasScopedFlag = rawFlags.some(arg => ['--schemas', '--scope', '--paths'].includes(arg));
+if (hasScopedFlag) {
+  assert.ok(!rawFlags.includes('--platform-only'), '--schemas and --scope must be provided together without --platform-only');
+  assert.ok(rawFlags.length % 2 === 0, 'Scoped sync flags require values');
+  const parsed = new Map();
+  for (let i = 0; i < rawFlags.length; i += 2) {
+    const flag = rawFlags[i], value = rawFlags[i + 1];
+    assert.ok(['--schemas', '--scope', '--paths'].includes(flag) && !parsed.has(flag), `Unexpected or duplicate scoped sync flag: ${flag}`);
+    parsed.set(flag, value ?? '');
+  }
+  assert.ok(parsed.has('--schemas') && parsed.has('--scope'), '--schemas and --scope must be provided together without --platform-only');
+  const names = (parsed.get('--schemas') ?? '').split(',');
+  const scope = parsed.get('--scope') ?? '';
+  const pathNames = parsed.has('--paths') ? (parsed.get('--paths') ?? '').split(',') : [];
   assert.ok(names.length && names.every(name => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) && new Set(names).size === names.length, '--schemas requires unique comma-separated schema names');
   assert.match(scope, /^[a-z][a-z0-9-]*$/, '--scope requires a lowercase scope name');
+  if (parsed.has('--paths')) {
+    assert.ok(pathNames.length && pathNames.every(p => /^\/[A-Za-z0-9/_:{}-]+$/.test(p)) && new Set(pathNames).size === pathNames.length, '--paths requires unique comma-separated OpenAPI paths');
+  }
   const read = path => readFileSync(resolve(root, path));
   const hash = data => createHash('sha256').update(data).digest('hex');
   const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
@@ -38,9 +50,20 @@ if (schemaFlag >= 0 || scopeFlag >= 0) {
   assert.deepEqual(lock.schemaUpdates ?? [], provenance.schemaUpdates ?? [], 'Contract provenance differs');
   const updates = lock.schemaUpdates ?? [], previous = updates.find(item => item.scope === scope);
   assert.ok(!previous || updates.at(-1) === previous, 'Cannot replace a nonterminal schema overlay');
-  if (previous) assert.deepEqual(previous.schemas, names, 'Cannot change the schemas of an existing scope');
+  if (previous) {
+    assert.deepEqual(previous.schemas, names, 'Cannot change the schemas of an existing scope');
+    assert.deepEqual(previous.paths ?? [], pathNames, 'Cannot change the paths of an existing scope');
+  }
   for (const [path, input] of Object.entries(lock.inputs)) assert.equal(hash(read(path)), input.sha256, `Unsynced input ${path}`);
-  const update = { scope, repository: 'FREEZONEX/Tier0-Backend', revision, sourceKind: preview ? 'working-tree-preview' : 'committed', schemas: names, inputs: {} };
+  const update = {
+    scope,
+    repository: 'FREEZONEX/Tier0-Backend',
+    revision,
+    sourceKind: preview ? 'working-tree-preview' : 'committed',
+    schemas: names,
+    ...(pathNames.length ? { paths: pathNames } : {}),
+    inputs: {},
+  };
   const outputs = new Map();
   const operations = JSON.parse(read('contracts/uns-v2/manifest.json')).operations;
   // Swagger inlines request schemas when path parameters are removed from the JSON body.
@@ -97,6 +120,14 @@ if (schemaFlag >= 0 || scopeFlag >= 0) {
       target[name] = structuredClone(source[name]);
       return [target[name]];
     });
+    if (pathNames.length && path === 'contracts/openapi-v2.source.json') {
+      assert.ok(current.paths && incoming.paths, `Missing paths map in ${path}`);
+      for (const route of pathNames) {
+        assert.ok(incoming.paths[route], `Missing path ${route} in ${path}`);
+        current.paths[route] = structuredClone(incoming.paths[route]);
+        roots.push(current.paths[route]);
+      }
+    }
     const visited = new Set();
     const checkRefs = value => {
       if (!value || typeof value !== 'object') return;
