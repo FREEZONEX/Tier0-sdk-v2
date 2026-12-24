@@ -257,6 +257,6 @@ export function encodeUnsV2JSON(value: unknown, schemaName: string): string {
   return encoded;
 }
 
-export function decodeUnsV2JSON(text: string, schemaName: string): unknown {
-  return decode(new JSONParser(text).parse(), { r: schemaName });
+export function decodeUnsV2JSON(text: string, schemaName?: string): unknown {
+  return decode(new JSONParser(text).parse(), schemaName === undefined ? undefined : { r: schemaName });
 }

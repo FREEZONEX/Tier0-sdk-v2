@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { createClient, UnsV2Error, UnsV2OutcomeUnknownError, type UnsV2SampleStream } from '../../src/index.js';
+import { createClient, UnsV2Error, UnsV2OutcomeUnknownError, UnsV2RawNumber, type UnsV2SampleStream } from '../../src/index.js';
 
 const apiHost = 'https://sample.invalid';
 const apiKey = 'fixture-sample-key';
@@ -29,8 +29,10 @@ it('opens one Sample connection and reopens the same managed scope for a fresh s
     ].join('\n'), { headers });
   });
   const { uns } = createClient({ apiHost, apiKey, fetch });
-  const direct = await uns.openSampleStream({ collectionId: 'collection-a', recordIds: ['record-1', 'record-2'], freshnessMs: 1000 });
-  expect(new URL(String(fetch.mock.calls[0][0])).searchParams.getAll('recordIds')).toEqual(['record-1', 'record-2']);
+  const direct = await uns.openSampleStream({ collectionId: 'collection-a', recordIds: ['record-1', 'record-2'], freshnessMs: 0 });
+  const directQuery = new URL(String(fetch.mock.calls[0][0])).searchParams;
+  expect(directQuery.getAll('recordIds')).toEqual(['record-1', 'record-2']);
+  expect(directQuery.has('freshnessMs')).toBe(false);
   const frames = [{ event: 'snapshot', data: snapshot }, { event: 'change', data: change }, { event: 'reset', data: reset }];
   expect(await collect(direct)).toEqual(frames);
   const request = { subscriptionId: 'scope', includeSnapshot: true, freshnessMs: 1000 };
@@ -42,6 +44,29 @@ it('opens one Sample connection and reopens the same managed scope for a fresh s
   expect(fetch.mock.calls.slice(1).map(([url]) => String(url))).toEqual(Array(2).fill(
     apiHost + '/openapi/v2/uns/samples:subscribe?subscriptionId=scope&includeSnapshot=true&freshnessMs=1000',
   ));
+});
+
+it('preserves exact business numbers and ordinary metadata in Sample snapshot and change frames', async () => {
+  const fields = '"collectionId":"collection-a","recordId":"record-1","time":123,"receivedAt":124,'
+    + '"sequence":"9007199254740993","data":{"counter":9007199254740993,"revision":1.0000000000000001,"value":23.5}';
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response([
+    'event: snapshot', 'data: {"state":"present",' + fields + '}', '',
+    'event: change', 'data: {' + fields + '}', '', '',
+  ].join('\n'), { headers }));
+  const { uns } = createClient({ apiHost, apiKey, fetch });
+  const stream = await uns.openSampleStream({ subscriptionId: 'scope' });
+  const expected = {
+    collectionId: 'collection-a',
+    recordId: 'record-1',
+    time: 123,
+    receivedAt: 124,
+    sequence: '9007199254740993',
+    data: { counter: new UnsV2RawNumber('9007199254740993'), revision: new UnsV2RawNumber('1.0000000000000001'), value: 23.5 },
+  };
+  expect(await collect(stream)).toStrictEqual([
+    { event: 'snapshot', data: { state: 'present', ...expected } },
+    { event: 'change', data: expected },
+  ]);
 });
 
 it('cancels a pending Sample read and a stream left unconsumed after headers', async () => {
@@ -113,9 +138,10 @@ it.each(['close', 'abort'] as const)('discards the first in-flight Sample frame 
 });
 
 it('uses one request per managed action and exposes authoritative CAS and unknown outcomes', async () => {
-  const definition = { subscriptionId: 'scope', collectionId: 'collection-a', recordIds: ['record-1'], version: 2 };
+  const created = { subscriptionId: 'scope', recordIds: [], version: 1, expiresAt: '2026-12-24T14:00:00Z' };
+  const definition = { ...created, collectionId: 'collection-a', recordIds: ['record-1'], version: 2 };
   const fetch = vi.fn<typeof globalThis.fetch>();
-  fetch.mockResolvedValueOnce(envelope({ subscriptionId: 'scope', version: 1 }));
+  fetch.mockResolvedValueOnce(envelope(created));
   fetch.mockResolvedValueOnce(envelope(definition));
   fetch.mockResolvedValueOnce(Response.json({
     code: 409, msg: 'Conflict', requestId: 'conflict',
@@ -127,7 +153,7 @@ it('uses one request per managed action and exposes authoritative CAS and unknow
   const { uns } = createClient({ apiHost, apiKey, fetch });
   const ref = { subscriptionId: 'scope' };
   const register = { ...ref, collectionId: 'collection-a', recordIds: ['record-1'], expectedVersion: 1 };
-  expect((await uns.sampleSubscriptionCreate({})).data.version).toBe(1);
+  expect((await uns.sampleSubscriptionCreate({})).data).toEqual(created);
   expect((await uns.sampleSubscriptionRegister(register)).data).toEqual(definition);
   await expect(uns.sampleSubscriptionRegister(register)).rejects.toMatchObject({
     status: 409, requestId: 'conflict', operation: 'sampleSubscriptionRegister', execution: 'rolledBack', retry: { safe: false },
@@ -156,4 +182,25 @@ it('distinguishes a revoked stream from a malformed frame without retrying eithe
   const stream = await uns.openSampleStream(request);
   await expect(collect(stream)).rejects.toMatchObject({ code: 'UNS_V2_INVALID_SAMPLE_FRAME', retry: { safe: false } });
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each(['', 'data:\n'])('rejects a reset with no JSON payload (%j) and discards later frames', async data => {
+  const cancel = vi.fn();
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('event: reset\n' + data + '\nevent: change\ndata: {}\n\n'));
+    },
+    cancel,
+  }), { headers }));
+  const { uns } = createClient({ apiHost, apiKey, fetch });
+  const stream = await uns.openSampleStream({ subscriptionId: 'scope' });
+  const events = stream.events[Symbol.asyncIterator]();
+  try {
+    await expect(events.next()).rejects.toMatchObject({ code: 'UNS_V2_INVALID_SAMPLE_FRAME', retry: { safe: false } });
+    expect(await events.next()).toEqual({ done: true, value: undefined });
+  } finally {
+    stream.close();
+  }
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledOnce();
 });
