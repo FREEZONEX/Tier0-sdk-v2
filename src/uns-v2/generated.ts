@@ -5109,6 +5109,28 @@ export const UNS_V2_CONTRACT_PROVENANCE = {
           "resultSHA256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180"
         }
       }
+    },
+    {
+      "scope": "office-notification-feishu-readiness",
+      "repository": "FREEZONEX/Tier0-Backend",
+      "revision": "021022d6a5f836a6f7fa3d8ae524f1a7832976d6",
+      "sourceKind": "committed",
+      "schemas": [
+        "PlatformCheckFeishuReadinessReq",
+        "PlatformCheckFeishuReadinessResp",
+        "PlatformFeishuRecipientReadiness"
+      ],
+      "paths": [
+        "/notifications/feishu/readiness"
+      ],
+      "inputs": {
+        "contracts/openapi-v2.source.json": {
+          "path": "service/gwsvr/internal/handler/openapi/v2/unsv2/swagger_generated.json",
+          "sourceSHA256": "1fb0666ce31bbb74f9331fd648e73e2234d280aaf464de2e3c312278cb254e17",
+          "baseSHA256": "cfeb62bc8759dafac17f1ee89ed4b4732c853a76eeca5cde45ed834060056180",
+          "resultSHA256": "d9cd0584c0cdb80413eb5bf586148875aa18b1988216c08766dc707bd2ade387"
+        }
+      }
     }
   ],
   "note": "Source/Stream public operations and transitive schemas are synchronized separately; unrelated operation contracts retain their pinned base.",
@@ -5116,7 +5138,7 @@ export const UNS_V2_CONTRACT_PROVENANCE = {
     "contract": "17b44d8bc050b5af16aa07ddced2469adc3426f204ec1fde392f5525ec07a06e",
     "cloudSupport": "a1feaba48061fce10ed5ffa5ef444b478631cd5c2c85d221b73e3c62cbe93c94",
     "manifest": "c036a178bac47183eb14b23e0b25ed34c7db337a7fe130762a80784f3b0c2fa2",
-    "provenance": "ed0f2ed00563b1e4ac5e7771276e22677909c3eaa9d57162c425825394efccad",
+    "provenance": "78e7ad2d023835ebf13eb3e12a1b1aac5524c9165441349db0635350574bd540",
     "registry": "1de1afc304728f414932673e51d07b780cff3c37a9e0340cd7ee2a987c574376"
   },
   "publicOperationCount": 92,

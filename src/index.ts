@@ -10,6 +10,7 @@ export type { components, paths } from './openapi/types.generated.js';
 export * from './uns-v2/index.js';
 export * from './capabilities.js';
 export * from './files.js';
+export type { CheckFeishuReadinessInput, FeishuReadinessResult, FeishuRecipientReadiness } from './notifications.js';
 export * from './runtime-context.js';
 
 export * from './streams/index.js';

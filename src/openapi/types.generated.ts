@@ -886,6 +886,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/openapi/v2/notifications/feishu/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 预检飞书通知就绪状态
+         * @description 只读预检当前站点、调用方、工作空间飞书企业关联及指定收件人的飞书提醒就绪态（不暴露企业/成员隐私字段）。应用应先依据 featureAvailable 决定是否展示飞书入口，再依据 workspaceReady 与 recipients[].ready 提示管理员关联企业或成员开启提醒；最终投递仍以 /notifications/send 事务复验为准。
+         */
+        post: operations["PlatformV2CheckFeishuReadiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1692,6 +1712,26 @@ export interface components {
         AgentAnalysisGetResp: {
             run: components["schemas"]["AgentJobRunRecord"];
         };
+        CheckFeishuReadinessReq: {
+            /** @description Optional list of workspace member user IDs (large integer strings, at most 50, deduplicated) */
+            recipientUserIds?: string[];
+        };
+        CheckFeishuReadinessResp: {
+            /** @description 1=Feishu notifications enabled on this site/cluster, 2=disabled or overseas site (app should hide Feishu entry) */
+            featureAvailable: number | bigint;
+            /** @description Stable desensitized status code: ready / site_not_supported / provider_unavailable / preview_mode / source_not_eligible / trial_plan / subscription_inactive / plan_not_eligible / workspace_unavailable / workspace_not_bound / installation_unavailable */
+            reason?: string;
+            /** @description Per-recipient readiness matching deduplicated recipientUserIds; empty when omitted or workspaceReady=2 */
+            recipients: components["schemas"]["FeishuRecipientReadiness"][];
+            /** @description 1=caller and workspace satisfy Feishu business card prerequisites (live app, eligible paid plan, admin linked Feishu org), 2=not ready */
+            workspaceReady: number | bigint;
+        };
+        FeishuRecipientReadiness: {
+            /** @description 1=ready (same-org Feishu bound and enabled in this workspace), 2=not ready (desensitized; includes unbound, disabled, invalid, or non-member) */
+            ready: number | bigint;
+            /** @description Workspace member user ID (large integer carried as string) */
+            userId: string;
+        };
         SdksystemInfoData: components["schemas"]["InfoResp"];
         SdksystemInfoWire: {
             code: number | bigint;
@@ -1990,6 +2030,9 @@ export interface components {
             msg: string;
             data: components["schemas"]["SdkagentAnalysesGetData"];
         };
+        SdknotificationsFeishuReadinessRequest: components["schemas"]["CheckFeishuReadinessReq"];
+        SdknotificationsFeishuReadinessData: components["schemas"]["CheckFeishuReadinessResp"];
+        SdknotificationsFeishuReadinessWire: components["schemas"]["SdknotificationsFeishuReadinessData"];
     };
     responses: never;
     parameters: never;
@@ -3331,6 +3374,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SdkagentAnalysesGetWire"];
+                };
+            };
+        };
+    };
+    PlatformV2CheckFeishuReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckFeishuReadinessReq"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SdknotificationsFeishuReadinessWire"];
+                };
+            };
+            /** @description Platform operation failed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
+                };
+            };
+            /** @description Platform operation failed. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationError"];
                 };
             };
         };

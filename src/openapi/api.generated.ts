@@ -447,6 +447,16 @@ export const OPENAPI_OPERATIONS = {
     "readonly": true,
     "requestSchema": "Platform_SdkagentAnalysesGetRequest",
     "responseSchema": "Platform_SdkagentAnalysesGetWire"
+  },
+  "notificationsFeishuReadiness": {
+    "name": "notificationsFeishuReadiness",
+    "method": "POST",
+    "path": "/openapi/v2/notifications/feishu/readiness",
+    "pathParams": [],
+    "mode": "direct",
+    "readonly": true,
+    "requestSchema": "Platform_SdknotificationsFeishuReadinessRequest",
+    "responseSchema": "Platform_SdknotificationsFeishuReadinessWire"
   }
 } as const;
 
@@ -475,6 +485,9 @@ export function createOpenAPI(http: HttpClient) {
     "send": (body: components['schemas']["SdknotificationsSendRequest"], options?: RequestOptions) => http.operation<components['schemas']["SdknotificationsSendData"]>(OPENAPI_OPERATIONS["notificationsSend"], { body }, options),
     "get": (body: components['schemas']["SdknotificationsGetRequest"], options?: RequestOptions) => http.operation<components['schemas']["SdknotificationsGetData"]>(OPENAPI_OPERATIONS["notificationsGet"], { body }, options),
     "list": (body?: components['schemas']["SdknotificationsListRequest"], options?: RequestOptions) => http.operation<components['schemas']["SdknotificationsListData"]>(OPENAPI_OPERATIONS["notificationsList"], { body }, options),
+    "feishu": {
+      "readiness": (body?: components['schemas']["SdknotificationsFeishuReadinessRequest"], options?: RequestOptions) => http.operation<components['schemas']["SdknotificationsFeishuReadinessData"]>(OPENAPI_OPERATIONS["notificationsFeishuReadiness"], { body }, options),
+    },
   },
   "members": {
     "listWorkspace": (body?: components['schemas']["SdkmembersListWorkspaceRequest"], options?: RequestOptions) => http.operation<components['schemas']["SdkmembersListWorkspaceData"]>(OPENAPI_OPERATIONS["membersListWorkspace"], { body }, options),
