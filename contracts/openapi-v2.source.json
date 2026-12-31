@@ -21723,7 +21723,11 @@
           },
           "recordSchema": {
             "$ref": "#/components/schemas/Schema",
-            "description": "封闭对象子集：每层 object 必须写 additionalProperties:false；不支持 sampleSchema。"
+            "description": "封闭对象子集：每层 object 必须写 additionalProperties:false。"
+          },
+          "sampleSchema": {
+            "$ref": "#/components/schemas/Schema",
+            "description": "Optional sample (time series) schema, readwrite declarations only (a read declaration returns 422 INVALID_REQUEST data.reason=READ_DECLARATION_HAS_SAMPLE_SCHEMA). Written to both faces on creation; on an existing face merged by the same safe-widening rules as recordSchema (never removes) and reported in changes; copied from the draft face when the published face is activated."
           },
           "indexes": {
             "type": "array",
@@ -38136,6 +38140,13 @@
           },
           "descriptionChanged": {
             "type": "boolean"
+          },
+          "addedSamplePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "sampleSchema paths added by the declaration (all paths when the face had no sampleSchema)."
           }
         },
         "required": [

@@ -24,12 +24,10 @@ export const ACCESS_REASONS = {
 } as const;
 
 /**
- * @deprecated Legacy `app-env-split` table-face and shared-table `data.reason`
- * codes retained for backward compatibility. Current release servers use a
- * single UNS data face (Preview and deployments share the same collections) and
- * do not emit draft/published face-routing errors. When a server does emit one
- * of these reasons, it is promoted to `DataError.code` (with the top-level UNS
- * code in `details.upstreamCode`); `ACCESS_REASONS` keep the top-level code.
+ * Draft / published face and shared-table `data.reason` codes. When UNS refuses
+ * with one of these, it becomes the DataError `code` (the top-level UNS code
+ * moves to `details.upstreamCode`), so an App can branch on the actual cause.
+ * ACCESS_REASONS keep the top-level code for compatibility.
  */
 export const FACE_REASONS = Object.freeze([
   'PREVIEW_PUBLISHED_WRITE_DENIED',
@@ -40,6 +38,8 @@ export const FACE_REASONS = Object.freeze([
   'DRAFT_FACE_MIRRORED',
   'PERMISSION_LEVEL_UNSUPPORTED',
   'DRAFT_FACE_NOT_LINKABLE',
+  'PREVIEW_READS_PUBLISHED_UNSUPPORTED',
+  // Retired by Backend (replaced by PREVIEW_READS_PUBLISHED_UNSUPPORTED); kept for older servers.
   'PREVIEW_READS_PUBLISHED_REQUIRES_READ',
   'PREVIEW_READS_PUBLISHED_REQUIRES_USER',
   'APP_LINK_LIMIT_EXCEEDED',
@@ -164,11 +164,13 @@ const CODE_HINTS: Record<string, string> = {
   COLLECTION_UNBOUND:
     'No data table is linked to this read declaration. Ask the user to link an existing table in App settings → Data (or pick one when importing); the client checks again every 30 s.',
   PREVIEW_PUBLISHED_WRITE_DENIED:
-    'The server refused a Preview write to a published face; check the target server policy or publish the App.',
+    'Preview only writes draft data; published data cannot be written from Preview under any grant. Publish the App to write published data.',
   PREVIEW_PUBLISHED_READ_DENIED:
-    'The server refused a Preview read of a published face; check the App data policy on the target server.',
-  DEPLOYED_DRAFT_ACCESS_DENIED: 'The server refused deployed access to a draft face; avoid hard-coding collection IDs.',
-  COLLECTION_NOT_PUBLISHED: 'The server reported that this collection is not published yet.',
+    'Preview and draft runtimes only read and write draft data; published data cannot be read from Preview. Switch to published data (read-only) in the Builder data panel or view it in Data.',
+  PREVIEW_READS_PUBLISHED_UNSUPPORTED:
+    'previewReadsPublished has been retired; Preview and draft runtimes only read and write draft data. Switch to published data (read-only) in the Builder data panel or view it in Data.',
+  DEPLOYED_DRAFT_ACCESS_DENIED: 'The published App only uses published data; draft data belongs to Preview.',
+  COLLECTION_NOT_PUBLISHED: 'This table has no published data yet; publishing the App publishes its structure.',
   SHARED_SCHEMA_CHANGE_REQUIRES_USER:
     'Other Apps also link this table; only a user can change its structure, from the UNS console or a confirmation card.',
   SCHEMA_REVISION_CHANGED: 'The table structure changed since the change was previewed; check it again before confirming.',
