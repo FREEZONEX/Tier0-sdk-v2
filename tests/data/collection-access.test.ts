@@ -11,7 +11,7 @@ import {
   type SubscriptionEvent,
 } from '../../src/data/index.js';
 
-// Collection access declarations and backward-compatible face-reason error handling.
+// Draft / published faces: every table is linked read or readwrite; the App key selects the face.
 const orders = defineCollection({
   alias: 'orders',
   name: '生产工单',
@@ -257,6 +257,8 @@ describe('ensure outcomes per runtime', () => {
 describe('face refusals from UNS', () => {
   for (const [status, code, reason] of [
     [403, 'FORBIDDEN', 'PREVIEW_PUBLISHED_WRITE_DENIED'],
+    [403, 'FORBIDDEN', 'PREVIEW_PUBLISHED_READ_DENIED'],
+    [422, 'INVALID_REQUEST', 'PREVIEW_READS_PUBLISHED_UNSUPPORTED'],
     [403, 'FORBIDDEN', 'DEPLOYED_DRAFT_ACCESS_DENIED'],
     [409, 'CONDITION_FAILED', 'COLLECTION_NOT_PUBLISHED'],
   ] as const) {
@@ -269,6 +271,41 @@ describe('face refusals from UNS', () => {
       expect(error).toMatchObject({ code: reason, reason, status, upstreamStatus: status, details: { upstreamCode: code, collectionId: 'c-orders', logicalId: 'L-orders' } });
     });
   }
+
+  it('explains PREVIEW_PUBLISHED_READ_DENIED without retired previewReadsPublished toggle guidance', async () => {
+    const mock = mockUns({
+      [ENSURE]: ensured(ORDERS_OK, DEVICES_VERIFIED),
+      [COUNT_DEVICES]: failure(403, 'FORBIDDEN', { reason: 'PREVIEW_PUBLISHED_READ_DENIED', collectionId: 'c-devices', logicalId: 'L-devices' }),
+    });
+    const error = await failed(client(mock).collection(devices).countDocuments());
+    expect(error).toMatchObject({
+      code: 'PREVIEW_PUBLISHED_READ_DENIED',
+      reason: 'PREVIEW_PUBLISHED_READ_DENIED',
+      status: 403,
+      upstreamStatus: 403,
+      details: { upstreamCode: 'FORBIDDEN', collectionId: 'c-devices', logicalId: 'L-devices' },
+    });
+    expect(error.message).toContain('only read and write draft data');
+    expect(error.message).toContain('Builder data panel');
+    expect(error.message).not.toMatch(/previewReadsPublished|preview reads published data|App settings/i);
+  });
+
+  it('explains PREVIEW_READS_PUBLISHED_UNSUPPORTED as retired', async () => {
+    const mock = mockUns({
+      [ENSURE]: ensured(ORDERS_OK, DEVICES_VERIFIED),
+      [COUNT_DEVICES]: failure(422, 'INVALID_REQUEST', { reason: 'PREVIEW_READS_PUBLISHED_UNSUPPORTED', collectionId: 'c-devices' }),
+    });
+    const error = await failed(client(mock).collection(devices).countDocuments());
+    expect(error).toMatchObject({
+      code: 'PREVIEW_READS_PUBLISHED_UNSUPPORTED',
+      reason: 'PREVIEW_READS_PUBLISHED_UNSUPPORTED',
+      status: 422,
+      upstreamStatus: 422,
+      details: { upstreamCode: 'INVALID_REQUEST', collectionId: 'c-devices' },
+    });
+    expect(error.message).toContain('previewReadsPublished has been retired');
+    expect(error.message).toContain('Builder data panel');
+  });
 
   it('keeps the top-level code for the existing access reasons', async () => {
     const mock = mockUns({
