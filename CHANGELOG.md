@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.0 (2026-12-31)
+
+- Add `client.uns.openSampleStream()` for typed Sample SSE frames (`snapshot`, `change`, `heartbeat`, `reset`) with `AbortSignal` and `close()` cancellation, late-frame suppression, exact-number decoding (`UnsV2RawNumber`) and bounded event frames. The stream is best effort without `Last-Event-ID` replay and ends on `reset`.
+- Add `sampleSubscriptionCreate`, `sampleSubscriptionRegister`, `sampleSubscriptionUnregister`, `sampleSubscriptionGet` and `sampleSubscriptionDelete` for temporary Sample subscriptions with `expectedVersion` CAS and `UnsV2OutcomeUnknownError` handling. Requires a Backend deployment that exposes Sample SSE and `sample-subscriptions` endpoints.
+- Update the UNS Skill and README with Sample realtime subscription guidance.
+
 ## 0.25.0 (2026-12-24)
 
 - Add `client.notifications.checkFeishuReadiness(input?, options?)` (`POST /openapi/v2/notifications/feishu/readiness`, synced from committed Backend `021022d6a5f836a6f7fa3d8ae524f1a7832976d6`, `#2404`), converting Backend `1`/`2` flags to booleans (`featureAvailable`, `workspaceReady`, `recipients[].ready`) with a guaranteed `recipients` array and exported `CheckFeishuReadinessInput`, `FeishuReadinessResult`, and `FeishuRecipientReadiness` types.
