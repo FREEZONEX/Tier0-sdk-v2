@@ -3,6 +3,7 @@ const sampleSubscriptionsPath = '/openapi/v2/uns/sample-subscriptions';
 export const sampleSubscriptionOperations = {
   sampleSubscriptionCreate: { path: sampleSubscriptionsPath, mutation: true },
   sampleSubscriptionRegister: { path: sampleSubscriptionsPath + ':register', mutation: true },
+  sampleSubscriptionUnregister: { path: sampleSubscriptionsPath + ':unregister', mutation: true },
   sampleSubscriptionGet: { path: sampleSubscriptionsPath + ':get', mutation: false },
   sampleSubscriptionDelete: { path: sampleSubscriptionsPath + ':delete', mutation: true },
 } as const;
@@ -11,7 +12,7 @@ export type UnsV2SampleSubscriptionOperation = keyof typeof sampleSubscriptionOp
 
 export const sampleMethodNames = [
   'openSampleStream', 'sampleSubscriptionCreate', 'sampleSubscriptionRegister',
-  'sampleSubscriptionGet', 'sampleSubscriptionDelete',
+  'sampleSubscriptionUnregister', 'sampleSubscriptionGet', 'sampleSubscriptionDelete',
 ] as const;
 
 export interface UnsV2SampleSubscriptionRef {
@@ -23,6 +24,9 @@ export interface UnsV2SampleSubscriptionRegisterRequest extends UnsV2SampleSubsc
   recordIds: readonly string[];
   expectedVersion: number;
 }
+
+/** Register and unregister share the same CAS update request. */
+export type UnsV2SampleSubscriptionUpdateRequest = UnsV2SampleSubscriptionRegisterRequest;
 
 export interface UnsV2SampleSubscriptionDefinition extends UnsV2SampleSubscriptionRef {
   version: number;

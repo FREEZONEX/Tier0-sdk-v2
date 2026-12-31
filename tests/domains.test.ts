@@ -33,7 +33,7 @@ describe('Source, Stream and UNS domain clients', () => {
       ? !/^(source|stream|control)/.test(name) : name.startsWith(domain) && !name.startsWith('streamRequest'));
     const expectedFunctions = expected.map(name => raw[name as UnsV2OperationName]);
     const sampleFunctions = [raw.openSampleStream, raw.sampleSubscriptionCreate, raw.sampleSubscriptionRegister,
-      raw.sampleSubscriptionGet, raw.sampleSubscriptionDelete];
+      raw.sampleSubscriptionUnregister, raw.sampleSubscriptionGet, raw.sampleSubscriptionDelete];
     const domainFunctions = domain === 'uns' ? [...expectedFunctions, ...sampleFunctions] : expectedFunctions;
     const actual = functions(client);
     expect(actual).toHaveLength(domainFunctions.length);

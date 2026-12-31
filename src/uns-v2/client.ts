@@ -14,7 +14,8 @@ import {
   sampleMethodNames, sampleStreamPath, sampleSubscriptionOperations,
   type UnsV2SampleEnvelope, type UnsV2SampleEvent, type UnsV2SampleStream,
   type UnsV2SampleSubscribeRequest, type UnsV2SampleSubscriptionDefinition,
-  type UnsV2SampleSubscriptionOperation, type UnsV2SampleSubscriptionRef, type UnsV2SampleSubscriptionRegisterRequest,
+  type UnsV2SampleSubscriptionOperation, type UnsV2SampleSubscriptionRef,
+  type UnsV2SampleSubscriptionUpdateRequest,
 } from './sample.js';
 import {
   UNS_V2_OPERATIONS,
@@ -385,8 +386,13 @@ export class UnsV2ClientCore {
   }
 
   /** Adds records to the same subscription. Carry the last authoritative version for CAS. */
-  sampleSubscriptionRegister(request: UnsV2SampleSubscriptionRegisterRequest, options?: RequestOptions): Promise<UnsV2SampleEnvelope<UnsV2SampleSubscriptionDefinition>> {
+  sampleSubscriptionRegister(request: UnsV2SampleSubscriptionUpdateRequest, options?: RequestOptions): Promise<UnsV2SampleEnvelope<UnsV2SampleSubscriptionDefinition>> {
     return this.sampleSubscription('sampleSubscriptionRegister', request, options);
+  }
+
+  /** Removes records from the same subscription. Carry the last authoritative version for CAS. */
+  sampleSubscriptionUnregister(request: UnsV2SampleSubscriptionUpdateRequest, options?: RequestOptions): Promise<UnsV2SampleEnvelope<UnsV2SampleSubscriptionDefinition>> {
+    return this.sampleSubscription('sampleSubscriptionUnregister', request, options);
   }
 
   sampleSubscriptionGet(request: UnsV2SampleSubscriptionRef, options?: RequestOptions): Promise<UnsV2SampleEnvelope<UnsV2SampleSubscriptionDefinition>> {

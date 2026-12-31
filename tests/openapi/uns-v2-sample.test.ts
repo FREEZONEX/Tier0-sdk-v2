@@ -149,10 +149,12 @@ it('uses one request per managed action and exposes authoritative CAS and unknow
   }, { status: 409 }));
   fetch.mockRejectedValueOnce(new Error('connection lost'));
   fetch.mockResolvedValueOnce(envelope(definition));
+  fetch.mockResolvedValueOnce(envelope({ ...definition, recordIds: ['record-2'], version: 3 }));
   fetch.mockResolvedValueOnce(envelope({ deleted: true }));
   const { uns } = createClient({ apiHost, apiKey, fetch });
   const ref = { subscriptionId: 'scope' };
   const register = { ...ref, collectionId: 'collection-a', recordIds: ['record-1'], expectedVersion: 1 };
+  const unregister = { ...register, recordIds: ['record-2'], expectedVersion: 2 };
   expect((await uns.sampleSubscriptionCreate({})).data).toEqual(created);
   expect((await uns.sampleSubscriptionRegister(register)).data).toEqual(definition);
   await expect(uns.sampleSubscriptionRegister(register)).rejects.toMatchObject({
@@ -160,10 +162,12 @@ it('uses one request per managed action and exposes authoritative CAS and unknow
   });
   await expect(uns.sampleSubscriptionRegister({ ...register, expectedVersion: 2 })).rejects.toBeInstanceOf(UnsV2OutcomeUnknownError);
   expect((await uns.sampleSubscriptionGet(ref)).data).toEqual(definition);
+  expect((await uns.sampleSubscriptionUnregister(unregister)).data).toMatchObject({ recordIds: ['record-2'], version: 3 });
   expect((await uns.sampleSubscriptionDelete(ref)).data.deleted).toBe(true);
   expect(fetch.mock.calls.map(([url, init]) => [String(url).split('sample-subscriptions')[1], init?.method, JSON.parse(String(init?.body))])).toEqual([
     ['', 'POST', {}], [':register', 'POST', register], [':register', 'POST', register],
-    [':register', 'POST', { ...register, expectedVersion: 2 }], [':get', 'POST', ref], [':delete', 'POST', ref],
+    [':register', 'POST', { ...register, expectedVersion: 2 }], [':get', 'POST', ref],
+    [':unregister', 'POST', unregister], [':delete', 'POST', ref],
   ]);
 });
 
