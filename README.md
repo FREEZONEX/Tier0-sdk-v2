@@ -19,10 +19,10 @@ Source 保存连接与认证，Stream 执行采集或业务逻辑，Collection �
 安装正式版：
 
 ```sh
-npm install @tier0/sdk-v2@0.25.0
+npm install @tier0/sdk-v2@0.26.0
 ```
 
-维护者发布前在本仓库运行 `npm ci`、`npm run check`，并验证生成的 `tier0-sdk-v2-0.25.0.tgz`。
+维护者发布前在本仓库运行 `npm ci`、`npm run check`，并验证生成的 `tier0-sdk-v2-0.26.0.tgz`。
 
 个人 Key 可直接读取已有集合，无需创建平台 App；网关配置、运行示例与排错见[本地连接指南](skills/tier0-sdk-v2/references/local-connection.md)。
 
@@ -148,6 +148,26 @@ export function changes(request: Request, visitor: Visitor): Response {
 
 帧：`event: change`（`{ eventId, collection, change, recordId, revision, occurredAt }`，不带记录数据）、`event: reset`（`{ reason }`：可能漏了变更，重新加载）、`event: unavailable`（`{ reason }`：上游连不上，仍在重试），每 15 秒一个只带 `id` 的帧推进位置（还没有位置时是 `: heartbeat` 注释）。`id` 是转发器自己的位置（`<epoch>.<seq>`），不是 UNS 游标，只在上游能送达其后所有变更时才给：冷启动时上游第一次连上之前浏览器拿不到位置，连上后每个浏览器先收到 `reset`（`upstream-started`）再拿位置，所以上游就绪前读过的数据会重读。转发器记住最后的 UNS 位置：上游失败、或最后一个浏览器离开 30 秒后关闭，都从这个位置重开，epoch 不变、不漏、不 reset；只有 UNS 回 `reset`（游标过期、访问范围变化、集合重建）才换 epoch，等上游重新连上后给连着的浏览器发 `reset`。重连带 `Last-Event-ID` 时，在当前 epoch 的最近 1000 条里找得到就补发之后的，找不到（换了 epoch、太旧、伪造）就只给这个浏览器一个 `reset`。上游连不上（例如超过订阅上限的 429、`APP_NOT_READY`）时状态变成 `unavailable`：`onStatus` 回调、`logger.warn` 记一次、所有浏览器收到 `event: unavailable`；`relay.status` 可查。每个浏览器连接 10 分钟（±10%）后结束，浏览器重连时 App 的路由重新认证；`filter` 抛错的变更不发。转发器不发 `retry:`：重连节奏由浏览器端 `@tier0/sdk-v2/event-stream` 自己决定（平台错误、App 休眠、页面隐藏都在那里处理）；页面隐藏时断开，可见时带 `Last-Event-ID` 续传。
 
+**订阅 Sample 实时值**：在部署了 Sample SSE 的环境中，可用 `client.uns.openSampleStream()` 直接订阅一个集合和 1–200 个不重复的 Record，或传入 `subscriptionId` 复用临时订阅。集合需启用 Sample 实时发布；流为尽力投递，断线期间的值可能丢失，不支持 `Last-Event-ID`。`freshnessMs` 依据服务端 `receivedAt` 区分 `fresh` / `stale` / `unknown`，省略或传 `0` 时保持 `unknown`；`quality` 原样保留。默认先发快照，`includeSnapshot: false` 跳过；收到 `reset` 后结束本次流，`retryable` 表示是否可按应用自己的退避策略重连。SDK 不自动重连；不再需要时调用 `stream.close()` 或中止 `signal`。
+
+```ts
+const stream = await tier0.uns.openSampleStream({
+  collectionId: 'machines',
+  recordIds: ['motor-1', 'motor-2'],
+  freshnessMs: 1000,
+});
+try {
+  for await (const event of stream.events) {
+    if (event.event === 'reset') break;
+    console.log(event.event, event.data);
+  }
+} finally {
+  stream.close();
+}
+```
+
+临时订阅使用 `sampleSubscriptionCreate`、`sampleSubscriptionRegister`、`sampleSubscriptionUnregister`、`sampleSubscriptionGet` 和 `sampleSubscriptionDelete` 管理；点位更新传入最新 `expectedVersion`（CAS），点位更新时已有流保持连接，删除订阅会使流发送不可重试的 reset。API Key 只应留在服务端，浏览器数据需由应用按访问者权限过滤后转发。
+
 ## 能力与入口
 
 | 入口 | 能力 |
@@ -155,7 +175,7 @@ export function changes(request: Request, visitor: Visitor): Response {
 | `tier0.source` | 数据源、连接文档、影响分析、版本历史与运行观测 |
 | `tier0.stream` | Runtime programs、原生文档、校验、部署、回滚与运行记录 |
 | `tier0.streams` | App 请求、实时业务消息与独立交互能力发现 |
-| `tier0.uns` | 目录、Topic、Collection、Record、Sample、事务与 App 数据上下文 |
+| `tier0.uns` | 目录、Topic、Collection、Record、Sample、Sample 实时 SSE/临时订阅、事务与 App 数据上下文 |
 | `tier0.system` | `whoami()`、`info()` |
 | `tier0.members` | `listWorkspace()` 用于 Workspace 级成员选择；`listApp({ appId })` 查询能使用指定 App 的成员（Builder 预览按草稿角色，部署后按发布版本，`scope` 由 SDK 自动带上）（Tier0 App 里可用：每个 App 固定有 `platform.users.read`；App 的 Key 查到的响应不带邮箱；成员带 `avatarUrl`：签发后 24h 内有效的临时图片地址，可直接作 `<img>` 的 src，没有头像时为 `""`，每次查询重新签发，按需重新查，不写进 session 或业务记录，只存 `userId`） |
 | `tier0.notifications` | `send()`、`get()`、`list()`、`checkFeishuReadiness()` |
